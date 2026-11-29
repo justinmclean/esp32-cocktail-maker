@@ -32,8 +32,8 @@ static int genMax() { return app == RECIPE ? 240 : 220; }   // max tokens per re
 // 0.5 in 92%, with fewer method strays (8% against 12%); see training/score_drinks.py.
 // Recipe Maker keeps its 0.7.
 #define TEMPERATURE (app == RECIPE ? 0.7f : 0.5f)
-// Where the model starts inside the "model" partition: 0xA00000 in flash, after Recipe,
-// Sprite, Card, Music and Puzzle Maker's models, so they can all stay on the device.
+// Where the cocktail model starts inside the "model" partition: 0xA00000 in flash. Recipe
+// Maker's model is at the start of the partition (0x190000).
 static const size_t MODEL_OFFSET = 0x870000;
 static const int   TOP_K       = 40;
 

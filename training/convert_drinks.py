@@ -169,7 +169,7 @@ BRANDS = [
     (r"(?:ocean spray)\s*", ""), (r"(?:simply|tropicana|minute maid)\s*", ""),
 ]
 BRAND_RES = [(re.compile(r"\b" + p + r"\b", re.I), r) for p, r in BRANDS]
-# Bar names, after the food names in Recipe Maker's australian().
+# Bar names, after the food names in australian().
 BAR = [
     (r"simple syrup|sugar syrup|gomme syrup|bar syrup", "sugar syrup"),
     (r"club soda|soda water|seltzer(?: water)?|sparkling water|carbonated water|mineral water", "soda water"),
@@ -476,8 +476,8 @@ def classify(items, title):
 DRINK_ALLOW = re.compile(r"^(?:.*\b(?:vodka|gin|rum|tequila|mezcal|whiske?y|bourbon|scotch|rye|brandy|cognac|vermouth|liqueur|triple sec|triple|sec|cointreau|curacao|campari|aperol|schnapps|amaretto|kahlua|baileys|irish cream|grand marnier|bitters|prosecco|champagne|sparkling|wine|sherry|port|beer|ale|lager|stout|cider|sake|absinthe|chartreuse|benedictine|frangelico|midori|galliano|sambuca|ouzo|pisco|cachaca|bacardi|smirnoff|jagermeister|drambuie|chambord|malibu|southern comfort|creme|creme de \w+|everclear|alcohol|juice|nectar|soda|water|seltzer|tonic|cola|coke|sprite|7[- ]?up|ginger|lemonade|limeade|syrup|grenadine|sugar|honey|agave|lemon|lime|orange|grapefruit|pineapple|cranberr\w*|cherr\w*|strawberr\w*|raspberr\w*|blackberr\w*|blueberr\w*|berries|peach\w*|mango\w*|banana\w*|watermelon|melon|passion ?fruit|pomegranate|apple|pear|grapes?|kiwi|coconut|cucumber|mint|basil|rosemary|thyme|ice|cubes?|cream|milk|half and half|half-and-half|eggs?|egg whites?|egg yolks?|nutmeg|cinnamon|cloves?|allspice|vanilla|coffee|espresso|tea|cocoa|chocolate|salt|pepper|tabasco|hot sauce|worcestershire|horseradish|celery|olives?|onions?|twist|peel|zest|rind|wedges?|slices?|sprigs?|mix|sour mix|margarita mix|daiquiri mix|bloody mary mix|concentrate|sherbet|sorbet|ice cream|whipped cream|orgeat|falernum|elderflower|st-germain|maraschino|angostura|peychaud'?s|club soda|ginger ale|ginger beer|cream of coconut|eggnog|lillet|cynar|fernet|amaro|pimm'?s|kirsch|calvados|applejack|armagnac|slivovitz|grappa|limoncello|ouzo|anisette|pernod|punt e mes|dubonnet|cassis|tabasco sauce|bottles?|cans?|liters?|fluid|glass(?:es)?|cocktail|jiggers?|shots?|milliliters?|ml|oz|ounces?|liquor|tia maria|daniel'?s|beefeater|goldschlager|hawaiian punch|fruit punch|fresh fruit|fruit|aged|amber|drink|anise|apricots?|rhubarb|cacao|butterscotch|sweet|st|bitter|banane|formula|advocaat|sage|dashe|hpnotiq|puree|romana|dill|cura[cç]ao|serving|cane|mixer|t|tarragon|aquavit|akvavit|blanco|branca|red|white|drop|noyaux|martini|orchid|herbsaint|brother|wheel|handful|e mes|reposado|anejo|choice|thin|percent|almond|lea(?:f|ve)|maker|if|packet|kirschwasser|fill|dekuyper|lavender|hibiscus|chamomile|jalape[nñ]o|chil(?:l)?i|serrano|habanero|ginger|lemongrass|cardamom|star anise|anise|fig|plum|quince|persimmon|lychee|guava|papaya|tamarind|yuzu|kumquat|blood orange|tangerine|mandarin|clementine|honeydew|agave nectar|demerara|turbinado|muscovado|molasses|maple|rose|violet|matcha|beet|carrot|tomato juice|clamato|kombucha|cold brew|amarena|luxardo|velvet falernum|allspice dram|pimento|frozen|fresh|large|small|ripe|seedless|whole|juiced|squeezed|chilled)s?\b.*|[^a-z]*)$", re.I)
 
 
-# cookbooks.com is an old US community cookbook site; Recipe Maker drops it too (errors like
-# a Black Russian made with Southern Comfort).
+# cookbooks.com is an old US community cookbook site, with errors like a Black Russian
+# made with Southern Comfort.
 DROP_SITES = ["cookbooks.com", "kraftrecipes.com"]
 # Titles the device should not show.
 CRUDE = re.compile(r"\b(fart|ass|arse|sex|sexy|orgasm\w*|screw(?!driver)\w*|bitch\w*|slut\w*|hooker|pussy|dick|"

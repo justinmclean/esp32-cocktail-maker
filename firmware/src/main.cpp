@@ -26,8 +26,7 @@ static const int   N_GENERATE  = 220;   // max tokens per drink
 // 0.5: with the device's 4-bit weights, 0.7 put the Unusual ingredient in 85% of drinks and
 // 0.5 in 92%, with fewer method strays (8% against 12%); see training/score_drinks.py.
 static const float TEMPERATURE = 0.5f;
-// Where the model starts inside the "model" partition: 0xA00000 in flash, after Recipe,
-// Sprite, Card, Music and Puzzle Maker's models, so they can all stay on the device.
+// Where the model starts inside the "model" partition: 0xA00000 in flash.
 static const size_t MODEL_OFFSET = 0x870000;
 static const int   TOP_K       = 40;
 
@@ -510,7 +509,7 @@ static void emitText(const unsigned char *bytes, int len) {
 }
 
 // Redraw the finished drink with its title line first: "Title: Gin Sour" moves above
-// "Ingredients:". Nothing changes for a recipe, whose title is already first.
+// "Ingredients:".
 static void titleToTop() {
   full[fullLen] = 0;
   char *t = strstr(full, "\nTitle:");
