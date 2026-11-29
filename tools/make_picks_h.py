@@ -7,7 +7,7 @@ exactly what it was trained on. A pair is enabled when the training drinks have 
 MIN_DRINKS of it, and a spirit with an Unusual ingredient when there are at least MIN_WITH.
 
     $ESP32AI/.venv/bin/python tools/make_picks_h.py \
-        firmware/model/tokenizer.json $ESP32AI/data/cocktails/vocab-8192/train_drinks.txt
+        firmware/model/tokenizer.json $ESP32AI/data/cocktails/vocab-2048/train_drinks.txt
 """
 import argparse
 import re

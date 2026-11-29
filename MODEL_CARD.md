@@ -16,16 +16,14 @@ tags:
 - drinks
 datasets:
 - mbien/recipe_nlg
-base_model:
-- jmclean/esp32-recipe-maker
 ---
 
 # Model Card for ESP32 Cocktail Maker
 
-An 8.2-million-parameter transformer (1.1 million in its core) that writes new cocktails,
-in Australian bar measures, on an ESP32-S3 microcontroller (M5Stack CoreS3), with nothing
-off the chip. Pick a spirit and a style, or an unusual ingredient, and it writes an
-ingredient list, a name and a method in 10 to 15 seconds.
+A 2.9-million-parameter transformer (1.1 million in its core), trained from scratch, that
+writes new cocktails in Australian bar measures on an ESP32-S3 microcontroller (M5Stack
+CoreS3), with nothing off the chip. Pick a spirit and a style, or an unusual ingredient,
+and it writes an ingredient list, a name and a method in 7 to 15 seconds.
 
 ![A drink written on the device](drink.png)
 
@@ -40,15 +38,14 @@ tequila, bourbon, rye, scotch, whisky, brandy, other), 6 styles (sour, stirred, 
 fizzy, creamy, tiki) and 22 Unusual ingredients (absinthe, Campari, elderflower, Chartreuse,
 sherry, maraschino, cherry liqueur, Benedictine, Aperol, cassis, Lillet, orgeat, Galliano,
 port, amaro, Cynar, Pimm's, sloe gin, Fernet, Drambuie, falernum, allspice dram); 38 spirit
-and style pairs and 64 spirit and ingredient pairs have enough training drinks to use. It
-runs on the ESP32-S3 with 4-bit weights at about 6.5 tokens a second.
+and style pairs and 65 spirit and ingredient pairs have enough training drinks to use. It
+runs on the ESP32-S3 with 4-bit weights at about 7.8 tokens a second.
 
 - **Developed by:** Justin McLean
 - **Model type:** decoder-only transformer with per-layer embeddings, byte-level BPE
-  tokenizer with 8,192 tokens (Recipe Maker's)
+  tokenizer with 2,048 tokens learnt from the training drinks
 - **Language:** English (Australian)
 - **License:** CC BY-NC 4.0
-- **Finetuned from:** [jmclean/esp32-recipe-maker](https://huggingface.co/jmclean/esp32-recipe-maker)
 - **Inference code:** [slvDev/esp32-ai](https://github.com/slvDev/esp32-ai) (MIT)
 
 ### Model Sources
@@ -71,10 +68,10 @@ Licence), or prompts other than the picks above.
 
 - The drinks are made up. Most hold one standard serve of alcohol (20 to 120 ml), but
   balance and strength are the model's guess.
-- About one drink in 14 is named after a classic it is not (gin, lime and sugar called a
-  Singapore Sling); real drinks do this 0.6% of the time.
-- About one drink in twenty lists an ingredient twice, and about one in ten has a method
-  naming something the list lacks.
+- About one drink in ten has a method naming something the list lacks.
+- About one drink in 25 is named after a classic it is not; real drinks do this 0.6% of
+  the time.
+- About 3% of drinks are exact copies of a training drink.
 - The training drinks come from US recipe websites, converted to Australian measures and
   names; the choice of drinks reflects those sites, not Australian bars.
 - Hot drinks, drinks set on fire and drinks with crude names were left out of training.
@@ -107,9 +104,9 @@ pio run -e m5stack-cores3 -t upload
 
 ## Files
 
-- `model.bin`: the device model, 4-bit weights (4.2 MB). Flashed at 0xA00000.
-- `tokenizer.json`: Recipe Maker's byte-level BPE tokeniser (8,192 tokens).
-- `cocktail-maker.safetensors`: full-precision weights (33 MB), for fine-tuning. The
+- `model.bin`: the device model, 4-bit weights (1.5 MB). Flashed at 0xA00000.
+- `tokenizer.json`: the byte-level BPE tokeniser (2,048 tokens).
+- `cocktail-maker.safetensors`: full-precision weights (11 MB), for fine-tuning. The
   repository's `training/weights.py` turns them into a checkpoint training can start from.
 
 ## Training Details
@@ -128,9 +125,9 @@ allow only non-commercial research and educational use.
 
 ### Training Procedure
 
-Fine-tuned from Recipe Maker's model for 1,200 steps (batch 16 x 256 tokens, AdamW,
-learning rate 3e-4 with 100 warmup steps and cosine decay), on next-token prediction with
-these penalties added (unlikelihood training):
+Trained from random weights for 3,000 steps (batch 16 x 256 tokens, about 12 passes over
+the data; AdamW, learning rate 1e-3 with 200 warmup steps and cosine decay), on next-token
+prediction with these penalties added (unlikelihood training):
 
 - continuing an ingredient name into an earlier line's;
 - every 4 steps, on ingredient lists and titles the model writes itself: a line repeating
@@ -143,39 +140,40 @@ The last 600 steps are quantisation-aware: forward and backward use the weights 
 
 #### Speeds, Sizes, Times
 
-- 8.2 million parameters (1.1 million in the core); 4.2 MB on the device at 4 bits
-- About 8 minutes of training on an Apple M3 MacBook
-- On the device: about 6.5 tokens a second; a drink in 10 to 15 seconds
+- 2.9 million parameters (1.1 million in the core); 1.5 MB on the device at 4 bits
+- About 14 minutes of training on an Apple M3 MacBook
+- On the device: about 7.8 tokens a second; a drink in 7 to 15 seconds
 
 ## Evaluation
 
 ### Testing Data, Factors & Metrics
 
-10 drinks for each of the 38 spirit and style pairs and 64 spirit and ingredient pairs,
+10 drinks for each of the 38 spirit and style pairs and 65 spirit and ingredient pairs,
 written by the repository's `host/cocktail.c` as the device writes them (4-bit weights,
 8-bit arithmetic, temperature 0.5, top-k 40), checked by `training/score_drinks.py`.
 
 ### Results
 
-| 1,020 drinks as the device writes them | Score | Real drinks |
+| 1,029 drinks as the device writes them | Score | Real drinks |
 |---|---|---|
 | Layout right (ingredients, name, method) | 100% | |
-| Main spirit is the one picked | 99% (style picks), 98% (Unusual picks) | |
-| Unusual ingredient is in the list | 98% | |
-| Style matches, by the converter's rules | 78% (weakest: fizzy) | |
-| One standard serve of alcohol (20 to 120 ml) | 96% | |
-| Lists an ingredient twice | 5% | 0% |
-| Method names an ingredient the list lacks | 9% | 2.8% |
-| A method step lists something twice | 2% | 0.2% |
-| Named after a classic it is not | 7% | 0.6% |
-| Exact copy of a training drink | 5 of 1,020 | |
+| Main spirit is the one picked | 100% (style picks), 99% (Unusual picks) | |
+| Unusual ingredient is in the list | 100% | |
+| Style matches, by the converter's rules | 77% (weakest: fizzy) | |
+| One standard serve of alcohol (20 to 120 ml) | 99% | |
+| Lists an ingredient twice | 3% | 0% |
+| Method names an ingredient the list lacks | 10% | 2.8% |
+| A method step lists something twice | 1% | 0.2% |
+| Named after a classic it is not | 4% | 0.6% |
+| Exact copy of a training drink | 32 of 1,029 (3%) | |
 
 ## Technical Specifications
 
 ### Model Architecture and Objective
 
 6 transformer layers, width 96, 4 attention heads, SwiGLU feed-forward, RoPE positions,
-per-layer embeddings of width 128, output head tied to the token embedding. Context 256
+per-layer embeddings of width 128, output head tied to the token embedding, 2,048-token
+vocabulary. Context 256
 tokens. Next-token cross-entropy with the penalties above.
 
 ### Compute Infrastructure
@@ -185,6 +183,6 @@ tokens. Next-token cross-entropy with the penalties above.
 
 ## Licence
 
-CC BY-NC 4.0. Fine-tuned from Recipe Maker's model and trained on RecipeNLG
+CC BY-NC 4.0. Trained on RecipeNLG
 ([Bień et al., 2020](https://aclanthology.org/2020.inlg-1.4/)), whose terms allow only
 non-commercial research and educational use.

@@ -2,24 +2,24 @@
 
 A small model on an ESP32-S3 that writes new cocktails, in Australian bar measures, on the
 M5Stack CoreS3. Pick a spirit and a style, or an unusual ingredient like Chartreuse,
-Campari or Cynar, and a drink appears in 10 to 15 seconds, with nothing off the chip.
+Campari or Cynar, and a drink appears in 7 to 15 seconds, with nothing off the chip.
 
 | Pick a spirit | Something unusual | A drink | Another |
 |---|---|---|---|
 | ![](docs/spirits.png) | ![](docs/unusual.png) | ![](docs/drink.png) | ![](docs/drink-2.png) |
 
-The drinks are made up by a 4 MB model: they read like cocktails and usually balance, but
+The drinks are made up by a 1.5 MB model, trained from scratch on 7,600 drinks: they read like cocktails and usually balance, but
 taste before you serve one, and see [How good is it?](#how-good-is-it) for what still
 goes wrong.
 
 ## The model
 
-The trained model is in this repo: **`firmware/model/model.bin`** (4.2 MB), with
-`firmware/model/tokenizer.json`. Clone the repo and you have everything needed to run it:
+The trained model is in this repo: **`firmware/model/model.bin`** (1.5 MB), with its
+tokeniser `firmware/model/tokenizer.json`. Clone the repo and you have everything needed to run it:
 on a computer, a CoreS3, or any ESP32-S3 with PSRAM (see [Run it](#run-it)).
 
 The same files, with a model card and the full-precision weights for fine-tuning
-(`cocktail-maker.safetensors`, 33 MB), are on Hugging Face:
+(`cocktail-maker.safetensors`, 11 MB), are on Hugging Face:
 [jmclean/esp32-cocktail-maker](https://huggingface.co/jmclean/esp32-cocktail-maker).
 `training/weights.py` turns those weights into a checkpoint training can start from.
 
@@ -31,7 +31,7 @@ The same files, with a model card and the full-precision weights for fine-tuning
 
 - **A drink is text:** the device feeds the model `Spirit: gin`, `Style: sour` and
   `Ingredients:`, and the model writes the list, then a name for the drink, then the
-  method, one token at a time at about 6.5 tokens a second. The name comes after the
+  method, one token at a time at about 7.8 tokens a second. The name comes after the
   ingredients, so it can follow what is in the glass; the screen moves it to the top.
 - **Picks:** 10 spirits (gin, vodka, rum, tequila, bourbon, rye, Scotch, other whisky,
   brandy, or no spirit for drinks built on liqueurs, wine or vermouth) and 6 styles (sour,
@@ -41,11 +41,11 @@ The same files, with a model card and the full-precision weights for fine-tuning
   maraschino, cherry liqueur, Benedictine, Aperol, cassis, Lillet, orgeat, Galliano, port,
   amaro, Cynar, Pimm's, sloe gin, Fernet, Drambuie, falernum, allspice dram); pick one,
   then a spirit it goes with.
-- **The model** is Recipe Maker's, fine-tuned: 8.2 million parameters, most of them lookup
-  tables read straight from flash (6.3 million per-layer embeddings, 0.8 million token
-  embedding). The 1.1 million in the transformer core (6 layers, width 96) do the work,
-  staged as 8-bit values in PSRAM. Starting from a model that already writes recipes means
-  7,600 drinks are enough to learn cocktails.
+- **The model** is trained from scratch on the drinks, with its own tokeniser (2,048
+  tokens, byte-level BPE, learnt from the drinks: Chartreuse and Angostura are one token
+  each). It has 2.9 million parameters: 1.6 million are per-layer embeddings and 0.2
+  million the token embedding, read straight from flash, and the 1.1 million in the
+  transformer core (6 layers, width 96) do the work, staged as 8-bit values in PSRAM.
 - **Trained on RecipeNLG's drinks** (RecipeNLG is 2.2 million recipes from US websites),
   converted to Australian style:
   - Measures are the ones Australian bars use: 5, 10, 15, 20, 30, 45, 60 and 90 ml, then
@@ -86,31 +86,32 @@ The same files, with a model card and the full-precision weights for fine-tuning
 
 Checked as the device runs it: the computer version (`host/cocktail.c`, same 4-bit weights,
 8-bit arithmetic and sampling) writes 10 drinks for each of the 38 spirit and style pairs
-and the 64 spirit and Unusual pairs, and `training/score_drinks.py` checks them. Device
+and the 65 spirit and Unusual pairs, and `training/score_drinks.py` checks them. Device
 temperature 0.5.
 
-| 1,020 drinks as the device writes them | Score | Real drinks |
+| 1,029 drinks as the device writes them | Score | Real drinks |
 |---|---|---|
 | Layout right (ingredients, name, method) | 100% | |
-| Main spirit is the one picked | 99% (style picks), 98% (Unusual picks) | |
-| Unusual ingredient is in the list | 98% | |
-| Style matches, by the converter's rules | 78% (weakest: fizzy) | |
-| One standard serve of alcohol (20 to 120 ml) | 96% | |
-| Lists an ingredient twice | 5% | 0% |
-| Method names an ingredient the list lacks | 9% | 2.8% |
-| A method step lists something twice | 2% | 0.2% |
-| Named after a classic it is not | 7% | 0.6% |
-| Exact copy of a training drink | 5 of 1,020 | |
+| Main spirit is the one picked | 100% (style picks), 99% (Unusual picks) | |
+| Unusual ingredient is in the list | 100% | |
+| Style matches, by the converter's rules | 77% (weakest: fizzy) | |
+| One standard serve of alcohol (20 to 120 ml) | 99% | |
+| Lists an ingredient twice | 3% | 0% |
+| Method names an ingredient the list lacks | 10% | 2.8% |
+| A method step lists something twice | 1% | 0.2% |
+| Named after a classic it is not | 4% | 0.6% |
+| Exact copy of a training drink | 32 of 1,029 (3%) | |
 
 What still goes wrong, as seen on the device:
 
-- **Borrowed names.** About one drink in 14 is named after a classic it is not (gin, lime
-  and sugar called a Singapore Sling). Real drinks do this 0.6% of the time.
-- **Repeats and strays.** About one drink in twenty lists an ingredient twice, and about
-  one in ten has a method that names something the list doesn't have.
+- **Methods drift from the list.** About one drink in ten has a method that names something
+  the list doesn't have, or a garnish the list doesn't mention.
+- **Names.** About one drink in 25 is named after a classic it is not; more are names that
+  sound like a real drink without being one.
+- **Some drinks are copies.** About 3% are exactly a drink from the training data.
 - **Styles are approximate.** The style labels come from rules (a sour has citrus and no
   long mixer; a highball has a long mixer), and the model's drinks match the style asked
-  for about three times in four.
+  for about three times in four; fizzy is the weakest.
 - **Measures are believable, not tested.** Most drinks hold one standard serve of alcohol
   (20 to 120 ml), but balance is the model's guess.
 
@@ -154,8 +155,8 @@ screen.
 ### Recipe Maker and Cocktail Maker in one
 
 The `recipe-and-cocktail` build is both apps in one, picked from a start screen. Both
-models stay loaded (they share a tokeniser and a shape, and use 4.9 MB of PSRAM
-together), so switching is instant. Flash Recipe Maker's model from its repo first
+models stay loaded (each with its own tokeniser; they use 4.3 MB of PSRAM together), so
+switching is instant. Flash Recipe Maker's model from its repo first
 (`pio run -e m5stack-cores3 -t upload_model` there), then from `firmware/` here:
 
 ```bash
@@ -188,8 +189,7 @@ Then type a pick over serial (`rum tiki`) and the drink comes back as it is writ
 
 1. Clone [slvDev/esp32-ai](https://github.com/slvDev/esp32-ai) at commit `52ebcbb`, set up
    its environment, and apply `training/esp32-ai.patch` (training options: another data
-   folder, starting from saved weights, the penalties above and quantisation-aware
-   training):
+   folder, the penalties above and quantisation-aware training):
 
    ```bash
    git apply /path/to/esp32-cocktail-maker/training/esp32-ai.patch
@@ -211,18 +211,18 @@ Then type a pick over serial (`rum tiki`) and the drink comes back as it is writ
    training/prepare_data.sh /path/to/RecipeNLG_dataset.csv
    ```
 
-3. Download Recipe Maker's full-precision weights, which training starts from:
-
-   ```bash
-   hf download jmclean/esp32-recipe-maker recipe-maker.safetensors --local-dir weights
-   ```
-
-4. Train, export the model into `firmware/model` and score it as the device runs it
-   (about 8 minutes on an M3 MacBook):
+3. Train from scratch, export the model into `firmware/model` and score it as the device
+   runs it (about 14 minutes on an M3 MacBook):
 
    ```bash
    training/train.sh
    ```
+
+`prepare_data.sh` uses the tokeniser in `firmware/model/`, so the token ids match the
+firmware; `TOKENIZER=new training/prepare_data.sh ...` learns a fresh one from the drinks.
+Runs vary: two runs with the same settings can differ by several points (one of ours
+listed an ingredient twice in 15% of drinks, another in 2%), so score each run with
+`train.sh` before flashing it.
 
 The conversion is `training/convert_drinks.py`, with a test case for every fix in
 `training/test_converter.py` (run first by `prepare_data.sh`).
@@ -234,7 +234,6 @@ The conversion is `training/convert_drinks.py`, with a test case for every fix i
   [slvDev/esp32-ai](https://github.com/slvDev/esp32-ai), MIT (`LICENSE-esp32-ai`).
   `training/australian.py` is from
   [Recipe Maker](https://github.com/justinmclean/esp32-recipe-maker).
-- **Model:** CC BY-NC 4.0 (`MODEL_LICENSE`). It is fine-tuned from Recipe Maker's model
-  and trained on RecipeNLG
+- **Model:** CC BY-NC 4.0 (`MODEL_LICENSE`). It is trained on RecipeNLG
   ([Bień et al., 2020](https://aclanthology.org/2020.inlg-1.4/)), whose terms allow only
   non-commercial research and educational use, so the model is for non-commercial use.

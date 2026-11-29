@@ -21,7 +21,7 @@ same checks.
 
 Run with the esp32-ai environment, from the esp32-ai checkout:
     cd $ESP32AI && PYTHONPATH=src .venv/bin/python <repo>/training/score_drinks.py \
-        runs/ple-cocktails-s0.pt data/cocktails/vocab-8192 -n 20 --show 2
+        runs/ple-cocktails-s0.pt data/cocktails/vocab-2048 -n 20 --show 2
 """
 import argparse
 import re
@@ -130,7 +130,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("run", nargs="?", help="a training checkpoint (not needed with --from)")
     ap.add_argument("--from", dest="src", help="score drinks from ./cocktail --score instead of the checkpoint")
-    ap.add_argument("data", help="data/cocktails/vocab-8192 (tokenizer.json, train_drinks.txt)")
+    ap.add_argument("data", help="data/cocktails/vocab-2048 (tokenizer.json, train_drinks.txt)")
     ap.add_argument("-n", type=int, default=20)
     ap.add_argument("--temperature", type=float, default=0.7)
     ap.add_argument("--max-new", type=int, default=220)

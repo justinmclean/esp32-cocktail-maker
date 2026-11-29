@@ -23,6 +23,7 @@
 #include "vocab.h"
 #include "picks.h"
 #include "recipe_picks.h"
+#include "recipe_vocab.h"   // Recipe Maker's tokeniser; the cocktail model has its own (vocab.h)
 
 // ---- tunables --------------------------------------------------------------
 enum App { RECIPE, COCKTAIL };
@@ -149,12 +150,18 @@ static void load_model() {
   for (int a = 0; a < 2; a++) {
     app = (App)a;
     size_t off = a == RECIPE ? 0 : MODEL_OFFSET;
-    if (llm_load((const uint8_t *)base + off, &model) || VOCAB_N != model.out_vocab)
+    if (llm_load((const uint8_t *)base + off, &model) || (a == RECIPE ? R_VOCAB_N : VOCAB_N) != model.out_vocab)
       fatal(a == RECIPE ? "no recipe model at 0x190000: flash it from esp32-recipe-maker"
                         : "no cocktail model at 0xA00000: pio run -t upload_model");
-    // One scratch area and KV cache serve both: they must have the same shape.
+    // One scratch area and KV cache serve both: the cores must have the same shape. The
+    // vocabularies differ; the logits are sized for the larger (Recipe Maker's, loaded first).
     if (a == RECIPE) alloc_scratch();
-    else if (memcmp(&models[0].c, &models[1].c, sizeof(Cfg))) fatal("the two models differ in shape");
+    else {
+      Cfg *r = &models[RECIPE].c, *c = &models[COCKTAIL].c;
+      if (r->dim != c->dim || r->n_layers != c->n_layers || r->ple_dim != c->ple_dim ||
+          r->ffn != c->ffn || r->seq_len != c->seq_len || models[COCKTAIL].out_vocab > models[RECIPE].out_vocab)
+        fatal("the two models differ in shape");
+    }
     copy_norms_to_sram();
     if (llm_stage_core_int8_alloc(&model, ps) != llm_core_stage_count(&model))
       fatal("staging core tensors failed");
@@ -167,8 +174,13 @@ static void load_model() {
                 model.c.dim, model.c.n_layers, model.out_vocab, psram_used / 1048576.0);
 }
 
-static inline const unsigned char *tokBytes(int id) { return VOCAB_BLOB + VOCAB_OFF[id]; }
-static inline int tokLen(int id) { return VOCAB_OFF[id + 1] - VOCAB_OFF[id]; }
+// Each app decodes with its own tokeniser's table.
+static inline const unsigned char *tokBytes(int id) {
+  return app == RECIPE ? R_VOCAB_BLOB + R_VOCAB_OFF[id] : VOCAB_BLOB + VOCAB_OFF[id];
+}
+static inline int tokLen(int id) {
+  return app == RECIPE ? R_VOCAB_OFF[id + 1] - R_VOCAB_OFF[id] : VOCAB_OFF[id + 1] - VOCAB_OFF[id];
+}
 
 // ---- display basics --------------------------------------------------------
 static const int BAR_H = 24;

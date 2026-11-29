@@ -9,9 +9,12 @@
 #   3. convert_drinks.py   single drinks only, Australian measures and names, brands to what
 #                          is in the bottle, spirit and style labels (data/drinks.txt)
 #   4. audit_drinks.py     counts of anything the filters should have caught, for a look
-#   5. prepare_drinks.py   tokenise into $ESP32AI/data/cocktails with Recipe Maker's
-#                          tokeniser, adding the With: copies for the Unusual page
-#   6. make_picks_h.py     the picker table, firmware/src/picks.h
+#   5. prepare_drinks.py   tokenise into $ESP32AI/data/cocktails/vocab-2048, adding the
+#                          With: copies for the Unusual page. It uses the published
+#                          tokeniser (firmware/model/tokenizer.json), so token ids match the
+#                          firmware; TOKENIZER=new trains a fresh one from the drinks instead
+#   6. make_vocab_h.py,    the word and picker tables, firmware/src/vocab.h and picks.h
+#      make_picks_h.py
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$HERE/.."
@@ -27,5 +30,8 @@ python3 training/extract.py "$CSV" data/alcohol.jsonl
 python3 training/convert_drinks.py data/alcohol.jsonl data/drinks.txt
 python3 training/audit_drinks.py data/drinks.txt --examples 0 | head -24
 rm -rf "$OUT"
-$PY training/prepare_drinks.py data/drinks.txt firmware/model/tokenizer.json "$OUT"
-$PY tools/make_picks_h.py firmware/model/tokenizer.json "$OUT/vocab-8192/train_drinks.txt"
+TOKENIZER=${TOKENIZER:-firmware/model/tokenizer.json}
+$PY training/prepare_drinks.py data/drinks.txt "$TOKENIZER" "$OUT" --vocab 2048
+cp "$OUT/vocab-2048/tokenizer.json" firmware/model/tokenizer.json
+$PY tools/make_vocab_h.py firmware/model/tokenizer.json
+$PY tools/make_picks_h.py firmware/model/tokenizer.json "$OUT/vocab-2048/train_drinks.txt"
