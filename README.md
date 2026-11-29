@@ -146,11 +146,8 @@ pio run -e m5stack-cores3 -t upload_model
 pio run -e m5stack-cores3 -t upload
 ```
 
-The model goes into flash at 0xA00000 in the `model` partition that
-[Recipe Maker](https://github.com/justinmclean/esp32-recipe-maker),
-[Sprite Maker](https://github.com/justinmclean/esp32-sprite-maker) and
-[Card Maker](https://github.com/justinmclean/esp32-card-maker) share, so they can all be
-on the device at once. Over serial (115200) you can also type a pick (`gin sour`,
+The model goes into flash at 0xA00000, in the `model` partition in `partitions.csv`.
+Over serial (115200) you can also type a pick (`gin sour`,
 `rye with Benedictine`, `no fizzy`), `again` or `new`; `tools/screenshot.py` saves the
 screen.
 
