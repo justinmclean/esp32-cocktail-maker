@@ -148,10 +148,9 @@ pio run -e m5stack-cores3 -t upload
 
 The model goes into flash at 0xA00000 in the `model` partition that
 [Recipe Maker](https://github.com/justinmclean/esp32-recipe-maker),
-[Sprite Maker](https://github.com/justinmclean/esp32-sprite-maker),
-[Card Maker](https://github.com/justinmclean/esp32-card-maker) and
-[Puzzle Maker](https://github.com/justinmclean/esp32-puzzle-maker) share, so they can all
-be on the device at once. Over serial (115200) you can also type a pick (`gin sour`,
+[Sprite Maker](https://github.com/justinmclean/esp32-sprite-maker) and
+[Card Maker](https://github.com/justinmclean/esp32-card-maker) share, so they can all be
+on the device at once. Over serial (115200) you can also type a pick (`gin sour`,
 `rye with Benedictine`, `no fizzy`), `again` or `new`; `tools/screenshot.py` saves the
 screen.
 
@@ -199,10 +198,16 @@ Then type a pick over serial (`rum tiki`) and the drink comes back as it is writ
    git apply /path/to/esp32-cocktail-maker/training/esp32-ai.patch
    ```
 
-2. Download `RecipeNLG_dataset.csv` (2.2 GB) from
-   [RecipeNLG](https://recipenlg.cs.put.poznan.pl). It is for non-commercial research and
-   educational use only, and you accept its terms to download it, so it is not included
-   here. Point `ESP32AI` at your esp32-ai checkout (default `~/esp32-ai`), then build the
+2. Download `RecipeNLG_dataset.csv` (2.2 GB). The RecipeNLG project's own site is no longer
+   reachable; this is the copy on Hugging Face it was trained from (the same file, byte for
+   byte). RecipeNLG is for non-commercial research and educational use only, so it is not
+   included here.
+
+   ```bash
+   hf download SandhyaKilari/RecipeNLG_dataset RecipeNLG_dataset.csv --repo-type dataset --local-dir data
+   ```
+
+   Point `ESP32AI` at your esp32-ai checkout (default `~/esp32-ai`), then build the
    training data (a few minutes):
 
    ```bash

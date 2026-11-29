@@ -116,8 +116,8 @@ pio run -e m5stack-cores3 -t upload
 
 ### Training Data
 
-The drinks in [RecipeNLG](https://recipenlg.cs.put.poznan.pl) (2.2 million recipes from US
-websites): of 282,785 rows that name alcohol, 7,593 single drinks are kept, after dropping
+The drinks in RecipeNLG (2.2 million recipes from US websites; the copy at
+[SandhyaKilari/RecipeNLG_dataset](https://huggingface.co/datasets/SandhyaKilari/RecipeNLG_dataset)): of 282,785 rows that name alcohol, 7,593 single drinks are kept, after dropping
 food, batches, hot drinks, drinks set on fire, crude names, cookbooks.com, mixes and
 mislabelled classics. Each is converted by the repository's `training/convert_drinks.py`:
 Australian bar measures (5, 10, 15, 20, 30, 45, 60, 90 ml, then 30 ml steps), brands to
