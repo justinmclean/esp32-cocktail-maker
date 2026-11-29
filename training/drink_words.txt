@@ -1,0 +1,9 @@
+# Real drink words that /usr/share/dict/words does not have, found by the word review.
+# convert_drinks.py treats them as known (see allowlist()).
+horchata poblano shishito pepperoncini pepperocini matcha miso sencha rooibos umeshu umeboshi
+genepi strega pommeau nocino lambrusco moscatel amarena griottine pomello pummelo pomelo pluot
+dragonfruit wheatgrass coulis granita decaf destemmed homogenised cristalised crystallised
+centre-cut london-style chamomile-infused jalapeno-infused honey-habanero tamarind-chilli
+strawberry-passionfruit caramelised-pineapple acai-pomegranate jalapenos bacanora crema americano
+oaxaca martinique palo cortado eau vie chambery tajin cholula mudslide kombucha sirop gruner
+veltiner nouveau beaujolais secco unsulphured xanthan peche moscato spumante asti

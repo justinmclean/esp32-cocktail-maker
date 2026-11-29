@@ -1,0 +1,22 @@
+# Ingredient words a method step can name. A method that names one its ingredient list
+# never mentions has strayed ("add the Campari" with no Campari listed). Built from the
+# training drinks: each word here is in at least 12 ingredient lists, and real methods
+# that use it have it in their list at least 92% of the time.
+#
+# Used by train.py (ESP32AI_METHOD_WORDS, the method penalty) and score_drinks.py (method
+# strays). Left out because real methods use them loosely: juice, ice, syrup, water,
+# soda, sugar, cream, liqueur, bitters, wine, salt (a salted rim), cherry, mint, lime,
+# lemon and orange (garnishes), and serving words (glass, twist, wedge, slice, sprig).
+absinthe advocaat ale allspice amaretto amaro amarula americano amontillado angostura
+anisette aperol apple applejack apricot aquavit armagnac averna banana banane barolo
+basil benedictine blueberry bourbon branca brandy butterscotch cacao cachaca calvados
+campari canton cardamom carpano cassis cava cayenne celery chartreuse chinato cider
+clementine cocchi coconut cognac cola cranberry creme cucumber curacao cynar demerara
+dram drambuie dubonnet egg eggnog elderflower espresso falernum fernet galliano genever
+gin ginger grapefruit grenadine guava hazelnut heering honey honeydew irish jagermeister
+kiwi lavender lemonade licor lillet limoncello lychee mandarin mango maple melon menthe
+meyer mezcal milk molasses nardini nectar orgeat ouzo papaya passion pastis peach pear
+peppermint pernod peychaud pimm pineapple pisco plum port prosecco punt ramazzotti
+rhubarb rum rye sage sake sambuca schnapps scotch sec sherry shiso sloe sorbet tabasco
+tangerine tawny tequila thyme tomato tonic triple vermouth vodka watermelon whiskey
+worcestershire

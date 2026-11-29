@@ -1,0 +1,1172 @@
+{
+  "_about": "Classic drinks and the ingredients that make them that drink. A drink titled exactly a classic's name (or one of its other names) must have every group: each group is a list of alternatives (regular expressions, matched on the lower-case ingredient list), and one of them must be there. Used by convert_drinks.py (drops mislabelled training drinks), train.py (ESP32AI_CLASSICS: penalises the model for a borrowed name) and score_drinks.py (the borrowed-name rate). Requirements are the drink's core only, so ordinary variations pass.",
+  "classics": {
+    "negroni": [
+      [
+        "gin"
+      ],
+      [
+        "campari|bitter (?:orange )?aperitif|aperitivo"
+      ],
+      [
+        "vermouth"
+      ]
+    ],
+    "boulevardier": [
+      [
+        "bourbon",
+        "rye",
+        "whisk"
+      ],
+      [
+        "campari|bitter (?:orange )?aperitif|aperitivo"
+      ],
+      [
+        "vermouth"
+      ]
+    ],
+    "americano": [
+      [
+        "campari|bitter (?:orange )?aperitif|aperitivo"
+      ],
+      [
+        "vermouth"
+      ]
+    ],
+    "martini": [
+      [
+        "gin",
+        "vodka"
+      ],
+      [
+        "vermouth",
+        "lillet"
+      ]
+    ],
+    "dry martini": [
+      [
+        "gin",
+        "vodka"
+      ],
+      [
+        "vermouth"
+      ]
+    ],
+    "dirty martini": [
+      [
+        "gin",
+        "vodka"
+      ],
+      [
+        "olive"
+      ]
+    ],
+    "vodka martini": [
+      [
+        "vodka"
+      ],
+      [
+        "vermouth"
+      ]
+    ],
+    "gibson": [
+      [
+        "gin",
+        "vodka"
+      ],
+      [
+        "vermouth"
+      ],
+      [
+        "onion"
+      ]
+    ],
+    "vesper": [
+      [
+        "gin"
+      ],
+      [
+        "vodka"
+      ],
+      [
+        "lillet",
+        "aperitif wine",
+        "vermouth"
+      ]
+    ],
+    "manhattan": [
+      [
+        "bourbon",
+        "rye",
+        "whisk"
+      ],
+      [
+        "vermouth"
+      ]
+    ],
+    "rob roy": [
+      [
+        "scotch",
+        "whisk"
+      ],
+      [
+        "vermouth"
+      ]
+    ],
+    "old fashioned": [
+      [
+        "bourbon",
+        "rye",
+        "whisk",
+        "brandy",
+        "rum",
+        "gin",
+        "tequila",
+        "mezcal"
+      ],
+      [
+        "bitters"
+      ],
+      [
+        "sugar",
+        "syrup",
+        "honey",
+        "maple",
+        "agave"
+      ]
+    ],
+    "sazerac": [
+      [
+        "rye",
+        "cognac",
+        "brandy",
+        "whisk",
+        "bourbon"
+      ],
+      [
+        "absinthe",
+        "pernod",
+        "pastis",
+        "herbsaint",
+        "anise"
+      ]
+    ],
+    "vieux carre": [
+      [
+        "rye",
+        "whisk",
+        "bourbon"
+      ],
+      [
+        "cognac",
+        "brandy"
+      ],
+      [
+        "vermouth"
+      ],
+      [
+        "benedictine"
+      ]
+    ],
+    "rusty nail": [
+      [
+        "scotch",
+        "whisk"
+      ],
+      [
+        "drambuie"
+      ]
+    ],
+    "godfather": [
+      [
+        "scotch",
+        "whisk",
+        "bourbon"
+      ],
+      [
+        "amaretto"
+      ]
+    ],
+    "godmother": [
+      [
+        "vodka"
+      ],
+      [
+        "amaretto"
+      ]
+    ],
+    "penicillin": [
+      [
+        "scotch",
+        "whisk"
+      ],
+      [
+        "lemon"
+      ],
+      [
+        "honey"
+      ],
+      [
+        "ginger"
+      ]
+    ],
+    "whisky sour": [
+      [
+        "whisk",
+        "bourbon",
+        "rye",
+        "scotch"
+      ],
+      [
+        "lemon",
+        "lime",
+        "sour"
+      ]
+    ],
+    "whiskey sour": [
+      [
+        "whisk",
+        "bourbon",
+        "rye",
+        "scotch"
+      ],
+      [
+        "lemon",
+        "lime",
+        "sour"
+      ]
+    ],
+    "mint julep": [
+      [
+        "bourbon",
+        "whisk",
+        "rye",
+        "brandy",
+        "cognac"
+      ],
+      [
+        "mint"
+      ]
+    ],
+    "paper plane": [
+      [
+        "bourbon",
+        "whisk",
+        "rye"
+      ],
+      [
+        "aperol|bitter orange aperitif|aperitivo"
+      ],
+      [
+        "amaro"
+      ],
+      [
+        "lemon"
+      ]
+    ],
+    "ward eight": [
+      [
+        "rye",
+        "whisk",
+        "bourbon"
+      ],
+      [
+        "lemon"
+      ],
+      [
+        "orange"
+      ],
+      [
+        "grenadine"
+      ]
+    ],
+    "margarita": [
+      [
+        "tequila",
+        "mezcal"
+      ],
+      [
+        "lime",
+        "lemon"
+      ]
+    ],
+    "paloma": [
+      [
+        "tequila",
+        "mezcal"
+      ],
+      [
+        "grapefruit"
+      ]
+    ],
+    "tequila sunrise": [
+      [
+        "tequila"
+      ],
+      [
+        "orange"
+      ],
+      [
+        "grenadine"
+      ]
+    ],
+    "daiquiri": [
+      [
+        "rum"
+      ],
+      [
+        "lime",
+        "lemon"
+      ]
+    ],
+    "hemingway daiquiri": [
+      [
+        "rum"
+      ],
+      [
+        "lime"
+      ],
+      [
+        "grapefruit"
+      ],
+      [
+        "maraschino"
+      ]
+    ],
+    "mojito": [
+      [
+        "rum"
+      ],
+      [
+        "mint"
+      ],
+      [
+        "lime"
+      ]
+    ],
+    "cuba libre": [
+      [
+        "rum"
+      ],
+      [
+        "cola"
+      ]
+    ],
+    "dark and stormy": [
+      [
+        "rum"
+      ],
+      [
+        "ginger beer"
+      ]
+    ],
+    "dark n stormy": [
+      [
+        "rum"
+      ],
+      [
+        "ginger beer"
+      ]
+    ],
+    "mai tai": [
+      [
+        "rum"
+      ],
+      [
+        "lime"
+      ],
+      [
+        "orgeat",
+        "almond"
+      ]
+    ],
+    "pina colada": [
+      [
+        "rum"
+      ],
+      [
+        "pineapple"
+      ],
+      [
+        "coconut"
+      ]
+    ],
+    "painkiller": [
+      [
+        "rum"
+      ],
+      [
+        "pineapple"
+      ],
+      [
+        "coconut"
+      ]
+    ],
+    "planters punch": [
+      [
+        "rum"
+      ],
+      [
+        "lime",
+        "lemon",
+        "orange",
+        "pineapple"
+      ]
+    ],
+    "hurricane": [
+      [
+        "rum"
+      ],
+      [
+        "passion",
+        "orange",
+        "pineapple",
+        "lime"
+      ]
+    ],
+    "zombie": [
+      [
+        "rum"
+      ]
+    ],
+    "jungle bird": [
+      [
+        "rum"
+      ],
+      [
+        "campari|bitter (?:orange )?aperitif|aperitivo"
+      ],
+      [
+        "pineapple"
+      ]
+    ],
+    "caipirinha": [
+      [
+        "cachaca"
+      ],
+      [
+        "lime"
+      ]
+    ],
+    "pisco sour": [
+      [
+        "pisco"
+      ],
+      [
+        "lime",
+        "lemon"
+      ]
+    ],
+    "sidecar": [
+      [
+        "brandy",
+        "cognac",
+        "armagnac"
+      ],
+      [
+        "triple sec",
+        "orange liqueur",
+        "curacao",
+        "cointreau"
+      ],
+      [
+        "lemon",
+        "lime"
+      ]
+    ],
+    "brandy alexander": [
+      [
+        "brandy",
+        "cognac"
+      ],
+      [
+        "cacao",
+        "chocolate"
+      ],
+      [
+        "cream"
+      ]
+    ],
+    "alexander": [
+      [
+        "brandy",
+        "cognac",
+        "gin"
+      ],
+      [
+        "cacao",
+        "chocolate"
+      ],
+      [
+        "cream"
+      ]
+    ],
+    "stinger": [
+      [
+        "brandy",
+        "cognac"
+      ],
+      [
+        "menthe",
+        "mint"
+      ]
+    ],
+    "jack rose": [
+      [
+        "apple brandy",
+        "applejack",
+        "calvados"
+      ],
+      [
+        "grenadine"
+      ]
+    ],
+    "corpse reviver": [
+      [
+        "gin",
+        "brandy",
+        "cognac",
+        "calvados"
+      ],
+      [
+        "lillet",
+        "aperitif wine",
+        "vermouth",
+        "triple sec",
+        "orange liqueur",
+        "fernet"
+      ]
+    ],
+    "corpse reviver no 2": [
+      [
+        "gin"
+      ],
+      [
+        "lillet",
+        "aperitif wine",
+        "vermouth"
+      ],
+      [
+        "triple sec",
+        "orange liqueur",
+        "cointreau",
+        "curacao"
+      ],
+      [
+        "lemon"
+      ]
+    ],
+    "last word": [
+      [
+        "gin"
+      ],
+      [
+        "chartreuse"
+      ],
+      [
+        "maraschino"
+      ],
+      [
+        "lime"
+      ]
+    ],
+    "aviation": [
+      [
+        "gin"
+      ],
+      [
+        "maraschino"
+      ],
+      [
+        "lemon"
+      ]
+    ],
+    "bees knees": [
+      [
+        "gin"
+      ],
+      [
+        "honey"
+      ],
+      [
+        "lemon"
+      ]
+    ],
+    "bramble": [
+      [
+        "gin"
+      ],
+      [
+        "blackberr",
+        "mure",
+        "cassis"
+      ],
+      [
+        "lemon"
+      ]
+    ],
+    "clover club": [
+      [
+        "gin"
+      ],
+      [
+        "raspberr",
+        "grenadine"
+      ],
+      [
+        "lemon"
+      ]
+    ],
+    "gimlet": [
+      [
+        "gin",
+        "vodka"
+      ],
+      [
+        "lime"
+      ]
+    ],
+    "tom collins": [
+      [
+        "gin"
+      ],
+      [
+        "lemon"
+      ],
+      [
+        "soda"
+      ]
+    ],
+    "gin fizz": [
+      [
+        "gin"
+      ],
+      [
+        "lemon",
+        "lime"
+      ],
+      [
+        "soda"
+      ]
+    ],
+    "ramos gin fizz": [
+      [
+        "gin"
+      ],
+      [
+        "cream"
+      ],
+      [
+        "egg"
+      ]
+    ],
+    "french 75": [
+      [
+        "gin",
+        "cognac",
+        "brandy"
+      ],
+      [
+        "champagne",
+        "sparkling",
+        "prosecco",
+        "cava"
+      ],
+      [
+        "lemon"
+      ]
+    ],
+    "singapore sling": [
+      [
+        "gin"
+      ],
+      [
+        "cherr"
+      ]
+    ],
+    "hanky panky": [
+      [
+        "gin"
+      ],
+      [
+        "vermouth"
+      ],
+      [
+        "fernet"
+      ]
+    ],
+    "white lady": [
+      [
+        "gin"
+      ],
+      [
+        "triple sec",
+        "orange liqueur",
+        "cointreau"
+      ],
+      [
+        "lemon"
+      ]
+    ],
+    "gin and tonic": [
+      [
+        "gin"
+      ],
+      [
+        "tonic"
+      ]
+    ],
+    "southside": [
+      [
+        "gin"
+      ],
+      [
+        "mint"
+      ],
+      [
+        "lime",
+        "lemon"
+      ]
+    ],
+    "cosmopolitan": [
+      [
+        "vodka"
+      ],
+      [
+        "cranberr"
+      ],
+      [
+        "lime",
+        "lemon"
+      ]
+    ],
+    "moscow mule": [
+      [
+        "vodka"
+      ],
+      [
+        "ginger"
+      ],
+      [
+        "lime"
+      ]
+    ],
+    "bloody mary": [
+      [
+        "vodka",
+        "gin",
+        "tequila"
+      ],
+      [
+        "tomato",
+        "clamato",
+        "bloody mary"
+      ]
+    ],
+    "caesar": [
+      [
+        "vodka"
+      ],
+      [
+        "clamato",
+        "tomato"
+      ]
+    ],
+    "screwdriver": [
+      [
+        "vodka"
+      ],
+      [
+        "orange juice"
+      ]
+    ],
+    "sea breeze": [
+      [
+        "vodka"
+      ],
+      [
+        "cranberr"
+      ],
+      [
+        "grapefruit"
+      ]
+    ],
+    "bay breeze": [
+      [
+        "vodka",
+        "rum"
+      ],
+      [
+        "cranberr"
+      ],
+      [
+        "pineapple"
+      ]
+    ],
+    "cape codder": [
+      [
+        "vodka"
+      ],
+      [
+        "cranberr"
+      ]
+    ],
+    "greyhound": [
+      [
+        "vodka",
+        "gin"
+      ],
+      [
+        "grapefruit"
+      ]
+    ],
+    "salty dog": [
+      [
+        "vodka",
+        "gin"
+      ],
+      [
+        "grapefruit"
+      ]
+    ],
+    "kamikaze": [
+      [
+        "vodka"
+      ],
+      [
+        "triple sec",
+        "orange liqueur",
+        "cointreau",
+        "curacao"
+      ],
+      [
+        "lime"
+      ]
+    ],
+    "lemon drop": [
+      [
+        "vodka"
+      ],
+      [
+        "lemon"
+      ]
+    ],
+    "black russian": [
+      [
+        "vodka"
+      ],
+      [
+        "coffee",
+        "kahlua"
+      ]
+    ],
+    "white russian": [
+      [
+        "vodka"
+      ],
+      [
+        "coffee",
+        "kahlua"
+      ],
+      [
+        "cream",
+        "milk"
+      ]
+    ],
+    "espresso martini": [
+      [
+        "vodka"
+      ],
+      [
+        "coffee",
+        "kahlua",
+        "coffee"
+      ],
+      [
+        "espresso",
+        "coffee"
+      ]
+    ],
+    "harvey wallbanger": [
+      [
+        "vodka"
+      ],
+      [
+        "orange"
+      ],
+      [
+        "galliano"
+      ]
+    ],
+    "long island iced tea": [
+      [
+        "vodka"
+      ],
+      [
+        "gin"
+      ],
+      [
+        "rum"
+      ],
+      [
+        "tequila"
+      ],
+      [
+        "cola"
+      ]
+    ],
+    "appletini": [
+      [
+        "vodka"
+      ],
+      [
+        "apple"
+      ]
+    ],
+    "mudslide": [
+      [
+        "vodka"
+      ],
+      [
+        "coffee",
+        "kahlua"
+      ],
+      [
+        "irish cream"
+      ]
+    ],
+    "b 52": [
+      [
+        "coffee",
+        "kahlua"
+      ],
+      [
+        "irish cream"
+      ]
+    ],
+    "grasshopper": [
+      [
+        "menthe",
+        "mint"
+      ],
+      [
+        "cacao",
+        "chocolate"
+      ],
+      [
+        "cream",
+        "milk",
+        "ice cream"
+      ]
+    ],
+    "aperol spritz": [
+      [
+        "aperol|bitter orange aperitif|aperitivo"
+      ],
+      [
+        "prosecco",
+        "sparkling",
+        "champagne",
+        "cava"
+      ]
+    ],
+    "spritz": [
+      [
+        "aperol|bitter orange aperitif|aperitivo",
+        "campari|bitter (?:orange )?aperitif|aperitivo",
+        "select",
+        "bitter",
+        "elderflower",
+        "lillet",
+        "cynar",
+        "aperitivo"
+      ],
+      [
+        "prosecco",
+        "sparkling",
+        "champagne",
+        "cava",
+        "soda",
+        "wine"
+      ]
+    ],
+    "kir royale": [
+      [
+        "cassis"
+      ],
+      [
+        "champagne",
+        "sparkling",
+        "prosecco",
+        "cava"
+      ]
+    ],
+    "kir": [
+      [
+        "cassis"
+      ],
+      [
+        "wine"
+      ]
+    ],
+    "bellini": [
+      [
+        "peach"
+      ],
+      [
+        "prosecco",
+        "sparkling",
+        "champagne",
+        "cava"
+      ]
+    ],
+    "mimosa": [
+      [
+        "orange"
+      ],
+      [
+        "champagne",
+        "sparkling",
+        "prosecco",
+        "cava"
+      ]
+    ],
+    "champagne cocktail": [
+      [
+        "champagne",
+        "sparkling",
+        "prosecco",
+        "cava"
+      ],
+      [
+        "bitters"
+      ],
+      [
+        "sugar"
+      ]
+    ],
+    "fuzzy navel": [
+      [
+        "peach schnapps",
+        "peach liqueur"
+      ],
+      [
+        "orange"
+      ]
+    ],
+    "amaretto sour": [
+      [
+        "amaretto"
+      ],
+      [
+        "lemon",
+        "lime",
+        "sour"
+      ]
+    ],
+    "pimms cup": [
+      [
+        "pimm"
+      ]
+    ],
+    "pink lady": [
+      [
+        "gin"
+      ],
+      [
+        "grenadine"
+      ]
+    ],
+    "mary pickford": [
+      [
+        "rum"
+      ],
+      [
+        "pineapple"
+      ],
+      [
+        "grenadine"
+      ]
+    ],
+    "el diablo": [
+      [
+        "tequila"
+      ],
+      [
+        "cassis"
+      ],
+      [
+        "ginger"
+      ]
+    ],
+    "tommys margarita": [
+      [
+        "tequila"
+      ],
+      [
+        "lime"
+      ],
+      [
+        "agave"
+      ]
+    ],
+    "naked and famous": [
+      [
+        "mezcal"
+      ],
+      [
+        "chartreuse"
+      ],
+      [
+        "aperol|bitter orange aperitif|aperitivo"
+      ],
+      [
+        "lime"
+      ]
+    ]
+  },
+  "aliases": {
+    "negroni cocktail": "negroni",
+    "classic negroni": "negroni",
+    "martini cocktail": "martini",
+    "classic martini": "martini",
+    "gin martini": "martini",
+    "perfect manhattan": "manhattan",
+    "classic manhattan": "manhattan",
+    "old-fashioned": "old fashioned",
+    "old fashion": "old fashioned",
+    "classic old fashioned": "old fashioned",
+    "classic margarita": "margarita",
+    "classic daiquiri": "daiquiri",
+    "classic mojito": "mojito",
+    "pina colada cocktail": "pina colada",
+    "piña colada": "pina colada",
+    "classic cosmopolitan": "cosmopolitan",
+    "cosmo": "cosmopolitan",
+    "classic sidecar": "sidecar",
+    "dark n' stormy": "dark n stormy",
+    "dark 'n' stormy": "dark n stormy",
+    "dark and stormy cocktail": "dark and stormy",
+    "corpse reviver #2": "corpse reviver no 2",
+    "corpse reviver no. 2": "corpse reviver no 2",
+    "corpse reviver 2": "corpse reviver no 2",
+    "the last word": "last word",
+    "bee's knees": "bees knees",
+    "planter's punch": "planters punch",
+    "tommy's margarita": "tommys margarita",
+    "b-52": "b 52",
+    "b52": "b 52",
+    "pimm's cup": "pimms cup",
+    "pimm's": "pimms cup",
+    "g&t": "gin and tonic",
+    "gin & tonic": "gin and tonic",
+    "long island iced tea": "long island iced tea",
+    "long island ice tea": "long island iced tea",
+    "whisky sour cocktail": "whisky sour",
+    "bloody caesar": "caesar",
+    "french 75 cocktail": "french 75",
+    "vesper martini": "vesper",
+    "espresso martini cocktail": "espresso martini",
+    "moscow mule cocktail": "moscow mule"
+  }
+}

@@ -1,0 +1,788 @@
+// Cocktail Maker: pick a spirit and a style on the touchscreen, and a small model (Recipe
+// Maker's, fine-tuned on about 7,600 drinks from RecipeNLG, converted to Australian
+// measures and names) writes a cocktail on the CoreS3.
+//
+// The inference core (llm.h) comes from slvDev/esp32-ai (MIT). The UI is based on
+// Story Maker in esp-workshop.
+//
+// Memory placement:
+//   flash   PLE table + token embedding, memory-mapped from the "model" partition
+//   PSRAM   staged int8 core + head, KV cache, logits, drink canvas
+//   SRAM    scratch + norm vectors
+
+#include <M5Unified.h>
+#include "esp_partition.h"
+#include "esp_heap_caps.h"
+#include "esp_timer.h"
+#include "esp_random.h"
+
+#define LLM_INT8_ACT 1
+#include "llm.h"
+#include "vocab.h"
+#include "picks.h"
+
+// ---- tunables --------------------------------------------------------------
+static const int   N_GENERATE  = 220;   // max tokens per drink
+// 0.5: with the device's 4-bit weights, 0.7 put the Unusual ingredient in 85% of drinks and
+// 0.5 in 92%, with fewer method strays (8% against 12%); see training/score_drinks.py.
+static const float TEMPERATURE = 0.5f;
+// Where the model starts inside the "model" partition: 0xA00000 in flash, after Recipe,
+// Sprite, Card, Music and Puzzle Maker's models, so they can all stay on the device.
+static const size_t MODEL_OFFSET = 0x870000;
+static const int   TOP_K       = 40;
+
+// ---- model state -----------------------------------------------------------
+static Model model;
+static Scratch s;
+static size_t psram_used = 0;
+
+static void *ps(size_t n) {
+  void *p = heap_caps_malloc(n, MALLOC_CAP_SPIRAM);
+  if (p) psram_used += n;
+  return p;
+}
+static void fatal(const char *msg) {
+  Serial.printf("FATAL: %s\n", msg);
+  M5.Display.fillScreen(TFT_BLACK);
+  M5.Display.setTextColor(TFT_RED, TFT_BLACK);
+  M5.Display.setTextDatum(top_left);
+  M5.Display.setFont(&fonts::Font0);
+  M5.Display.setTextSize(2);
+  M5.Display.setCursor(4, 40);
+  M5.Display.printf("FATAL: %s", msg);
+  while (1) delay(1000);
+}
+static void *ps_or_die(size_t n, const char *what) {
+  void *p = ps(n);
+  if (!p) fatal(what);
+  return p;
+}
+static void *sram_or_die(size_t n, const char *what) {
+  void *p = heap_caps_malloc(n, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  if (!p) fatal(what);
+  return p;
+}
+
+// ---- dual-core int8 matvec ---------------------------------------------------
+static TaskHandle_t worker_h, main_h;
+static const QT *job_t;
+static const int8_t *job_xq;
+static float job_xs;
+static float *job_y;
+static int job_split;
+
+static void worker_main(void *) {
+  for (;;) {
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    matvec_i8_range(job_t, job_xq, job_xs, job_y, 0, job_split);
+    xTaskNotifyGive(main_h);
+  }
+}
+
+static void matvec_par(const QT *t, const float *x, float *y) {
+  static int8_t xq[LLM_Q8_MAX_INPUT];
+  float xs;
+  if (t->w8 == NULL || t->rows < 128) { MATVEC(t, x, y); return; }
+  quantize_act(x, t->cols, xq, &xs);
+  job_t = t; job_xq = xq; job_xs = xs; job_y = y; job_split = t->rows / 2;
+  xTaskNotifyGive(worker_h);
+  matvec_i8_range(t, xq, xs, y, job_split, t->rows);
+  ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+}
+
+static void copy_norms_to_sram() {
+  Cfg *c = &model.c;
+  int D = c->dim, L = c->n_layers, P = c->ple_dim;
+  const float **vecs[3 * 32 + 2];
+  int sizes[3 * 32 + 2], n_vec = 0;
+  vecs[n_vec] = &model.ple_proj_norm; sizes[n_vec++] = P;
+  for (int l = 0; l < L; l++) {
+    vecs[n_vec] = &model.attn_norm[l]; sizes[n_vec++] = D;
+    vecs[n_vec] = &model.ffn_norm[l];  sizes[n_vec++] = D;
+    vecs[n_vec] = &model.ple_norm[l];  sizes[n_vec++] = D;
+  }
+  vecs[n_vec] = &model.out_norm; sizes[n_vec++] = D;
+  for (int i = 0; i < n_vec; i++) {
+    size_t bytes = (size_t)sizes[i] * sizeof(float);
+    void *dst = sram_or_die(bytes, "norm vector");
+    memcpy(dst, *vecs[i], bytes);
+    *vecs[i] = (const float *)dst;
+  }
+}
+
+static void alloc_scratch() {
+  Cfg *c = &model.c;
+  int D = c->dim, L = c->n_layers, P = c->ple_dim, F = c->ffn, S = c->seq_len;
+  s.x      = (float *)sram_or_die(D * 4, "x");
+  s.h      = (float *)sram_or_die((F > D ? F : D) * 4, "h");
+  s.qkv    = (float *)sram_or_die(3 * D * 4, "qkv");
+  s.att    = (float *)sram_or_die(D * 4, "att");
+  s.g1     = (float *)sram_or_die(F * 4, "g1");
+  s.g2     = (float *)sram_or_die((P > F ? P : F) * 4, "g2");
+  s.ple    = (float *)sram_or_die(L * P * 4, "ple");
+  s.tmpP   = (float *)sram_or_die(L * P * 4, "tmpP");
+  s.trow   = (float *)sram_or_die(L * P * 4, "trow");
+  s.scores = (float *)sram_or_die(S * 4, "scores");
+  s.logits = (float *)ps_or_die((size_t)model.out_vocab * 4, "logits");
+  s.kcache = (float *)ps_or_die((size_t)L * S * D * 4, "kcache");
+  s.vcache = (float *)ps_or_die((size_t)L * S * D * 4, "vcache");
+}
+
+static void load_model() {
+  const esp_partition_t *part = esp_partition_find_first(
+      ESP_PARTITION_TYPE_DATA, (esp_partition_subtype_t)0x40, "model");
+  if (!part) fatal("model partition not found (pio run -t upload_model)");
+  const void *base;
+  esp_partition_mmap_handle_t h;
+  if (part->size <= MODEL_OFFSET ||
+      esp_partition_mmap(part, MODEL_OFFSET, part->size - MODEL_OFFSET, ESP_PARTITION_MMAP_DATA, &base, &h) != ESP_OK)
+    fatal("mmap failed");
+  if (llm_load((const uint8_t *)base, &model))
+    fatal("bad model magic (pio run -t upload_model)");
+  if (VOCAB_N != model.out_vocab) fatal("not the cocktail model: pio run -t upload_model");
+
+  alloc_scratch();
+  copy_norms_to_sram();
+  if (llm_stage_core_int8_alloc(&model, ps) != llm_core_stage_count(&model))
+    fatal("staging core tensors failed");
+  void *b = ps_or_die(llm_stage_int8_bytes(&model.out_head), "staged head");
+  llm_stage_int8(&model.out_head, b);
+
+  main_h = xTaskGetCurrentTaskHandle();
+  if (xTaskCreatePinnedToCore(worker_main, "mv", 4096, NULL, 2, &worker_h, 0) == pdPASS) {
+    model.layer_matvec = matvec_par;
+    model.head_matvec  = matvec_par;
+  }
+  Serial.printf("model loaded: D=%d L=%d vocab=%d, PSRAM used %.2f MB\n",
+                model.c.dim, model.c.n_layers, model.out_vocab, psram_used / 1048576.0);
+}
+
+static inline const unsigned char *tokBytes(int id) { return VOCAB_BLOB + VOCAB_OFF[id]; }
+static inline int tokLen(int id) { return VOCAB_OFF[id + 1] - VOCAB_OFF[id]; }
+
+// ---- display basics --------------------------------------------------------
+static const int BAR_H = 24;
+static const int BTN_STRIP = 44;   // Again / New buttons under a finished drink
+static int screenW, screenH;
+
+static void drawBar(const char *msg, uint16_t bg = TFT_NAVY, const char *right = "") {
+  M5.Display.fillRect(0, 0, screenW, BAR_H, bg);
+  M5.Display.setTextColor(TFT_WHITE, bg);
+  M5.Display.setTextSize(1);
+  M5.Display.setFont(&fonts::FreeSansBold9pt7b);
+  if (M5.Display.textWidth(msg) + M5.Display.textWidth(right) > screenW - 24)
+    M5.Display.setFont(&fonts::Font2);
+  // Still too long: the message matters more than the right-hand note.
+  if (M5.Display.textWidth(msg) + M5.Display.textWidth(right) > screenW - 24) right = "";
+  M5.Display.setTextDatum(middle_left);
+  M5.Display.drawString(msg, 6, BAR_H / 2);
+  M5.Display.setTextDatum(middle_right);
+  M5.Display.drawString(right, screenW - 6, BAR_H / 2);
+}
+
+static const lgfx::IFont *const BUTTON_FONTS[] = { &fonts::FreeSansBold12pt7b, &fonts::FreeSansBold9pt7b,
+                                                    &fonts::Font2 };
+
+// The largest button font (index into BUTTON_FONTS) at which every label fits width w,
+// so a grid of buttons shares one size.
+static int buttonFont(int w, const char *const *labels, int n) {
+  M5.Display.setTextSize(1);
+  int i = 0;
+  for (; i < 2; i++) {
+    M5.Display.setFont(BUTTON_FONTS[i]);
+    bool fits = true;
+    for (int k = 0; k < n; k++) fits = fits && M5.Display.textWidth(labels[k]) <= w - 10;
+    if (fits) break;
+  }
+  return i;
+}
+
+// minFont: start from this size, so a row or grid of buttons can share one size.
+static void drawButton(int x, int y, int w, int h, const char *label, uint16_t fill, uint16_t text,
+                       int minFont = 0) {
+  M5.Display.fillRoundRect(x, y, w, h, 8, fill);
+  M5.Display.setTextColor(text, fill);
+  M5.Display.setTextDatum(middle_center);
+  M5.Display.setTextSize(1);
+  for (int i = minFont; i < 3; i++) {
+    M5.Display.setFont(BUTTON_FONTS[i]);
+    if (M5.Display.textWidth(label) <= w - 10) break;
+  }
+  M5.Display.drawString(label, x + w / 2, y + h / 2);
+}
+
+// ---- pickers -----------------------------------------------------------------
+// A grid under the bar. Spirits: 3 x 4 (10 and the Unusual switch). Styles: 2 x 4 (6 and Back).
+// Unusual ingredients: 3 x 4, the ones this spirit has, 11 to a page (10 and More if
+// there are more than 11), and Back.
+struct Grid { int cols, rows, count; };
+static const Grid SPIRIT_GRID = { 3, 4, N_SPIRITS + 1 };
+static const Grid STYLE_GRID = { 2, 4, N_STYLES + 1 };
+// The Unusual pages: 2 x 7, so the longest names fit the portrait screen: 12 ingredients,
+// More (cell 12) and Back (cell 13).
+static const Grid WITH_GRID = { 2, 7, 14 };
+static const int WITH_MORE = 12, WITH_BACK = 13;
+static const int BTN_UNUSUAL = N_SPIRITS, BTN_STYLE_BACK = N_STYLES;
+static const uint16_t OFF_FILL = 0x2104, OFF_TEXT = 0x6B4D;   // dark grey, mid grey
+
+static void cellRect(const Grid &g, int i, int &x, int &y, int &w, int &h) {
+  const int pad = 5;
+  w = (screenW - pad * (g.cols + 1)) / g.cols;
+  h = (screenH - BAR_H - pad * (g.rows + 1)) / g.rows;
+  x = pad + (i % g.cols) * (w + pad);
+  y = BAR_H + pad + (i / g.cols) * (h + pad);
+}
+
+static int hitCell(const Grid &g, int tx, int ty) {
+  for (int i = 0; i < g.count; i++) {
+    int x, y, w, h;
+    cellRect(g, i, x, y, w, h);
+    if (tx >= x && tx < x + w && ty >= y && ty < y + h) return i;
+  }
+  return -1;
+}
+
+// The Unusual page lists every ingredient some spirit offers; picking one shows the spirits
+// that go with it.
+static int withList[N_UNUSUAL], withCount = 0, withPage = 0, pickWith = 0;
+static int withSpirits[N_SPIRITS], withSpiritCount = 0;
+
+static void listWiths() {
+  withCount = 0;
+  for (int u = 0; u < N_UNUSUAL; u++) {
+    bool any = false;
+    for (int m = 0; m < N_SPIRITS; m++) any = any || WITH_ENABLED[m][u];
+    if (any) withList[withCount++] = u;
+  }
+}
+
+static void listWithSpirits(int u) {
+  withSpiritCount = 0;
+  for (int m = 0; m < N_SPIRITS; m++) if (WITH_ENABLED[m][u]) withSpirits[withSpiritCount++] = m;
+}
+
+static bool spiritHasAny(int m) {
+  for (int d = 0; d < N_STYLES; d++) if (PICK_ENABLED[m][d]) return true;
+  return false;
+}
+
+static void drawSpiritPicker() {
+  M5.Display.fillScreen(TFT_BLACK);
+  drawBar("Pick a spirit");
+  int x, y, w, h;
+  cellRect(SPIRIT_GRID, 0, x, y, w, h);
+  int f = buttonFont(w, SPIRIT_LABEL, N_SPIRITS);
+  for (int i = 0; i < N_SPIRITS; i++) {
+    cellRect(SPIRIT_GRID, i, x, y, w, h);
+    bool on = spiritHasAny(i);
+    drawButton(x, y, w, h, SPIRIT_LABEL[i], on ? TFT_DARKGREEN : OFF_FILL, on ? TFT_WHITE : OFF_TEXT, f);
+  }
+  cellRect(SPIRIT_GRID, BTN_UNUSUAL, x, y, w, h);
+  drawButton(x, y, w, h, "Unusual...", TFT_PURPLE, TFT_WHITE, f);
+}
+
+static void drawStylePicker(int m) {
+  M5.Display.fillScreen(TFT_BLACK);
+  char t[48];
+  snprintf(t, sizeof t, "%s: what style?", SPIRIT_LABEL[m]);
+  drawBar(t);
+  int x, y, w, h;
+  cellRect(STYLE_GRID, 0, x, y, w, h);
+  int f = buttonFont(w, STYLE_LABEL, N_STYLES);
+  for (int i = 0; i < N_STYLES; i++) {
+    cellRect(STYLE_GRID, i, x, y, w, h);
+    bool on = PICK_ENABLED[m][i];
+    drawButton(x, y, w, h, STYLE_LABEL[i], on ? TFT_MAROON : OFF_FILL, on ? TFT_WHITE : OFF_TEXT, f);
+  }
+  cellRect(STYLE_GRID, BTN_STYLE_BACK, x, y, w, h);
+  drawButton(x, y, w, h, "Back", TFT_DARKGREY, TFT_WHITE, f);
+}
+
+// Page layout of the Unusual grid: how many ingredients this page shows and whether it has More.
+static int withPerPage() { return withCount <= 13 ? 13 : 12; }
+static int withPages() { return (withCount + withPerPage() - 1) / withPerPage(); }
+
+static void drawWithPicker() {
+  M5.Display.fillScreen(TFT_BLACK);
+  char t[48];
+  if (withPages() > 1) snprintf(t, sizeof t, "Unusual: pick one (%d/%d)", withPage + 1, withPages());
+  else snprintf(t, sizeof t, "Unusual: pick one");
+  drawBar(t, TFT_PURPLE);
+  int x, y, w, h;
+  cellRect(WITH_GRID, 0, x, y, w, h);
+  int f = buttonFont(w, UNUSUAL_LABEL, N_UNUSUAL);
+  int first = withPage * withPerPage();
+  for (int i = 0; i < withPerPage() && first + i < withCount; i++) {
+    cellRect(WITH_GRID, i, x, y, w, h);
+    drawButton(x, y, w, h, UNUSUAL_LABEL[withList[first + i]], TFT_PURPLE, TFT_WHITE, f);
+  }
+  if (withPages() > 1) {
+    cellRect(WITH_GRID, WITH_MORE, x, y, w, h);
+    drawButton(x, y, w, h, "More", TFT_NAVY, TFT_WHITE, f);
+  }
+  cellRect(WITH_GRID, WITH_BACK, x, y, w, h);
+  drawButton(x, y, w, h, "Back", TFT_DARKGREY, TFT_WHITE, f);
+}
+
+// The spirits that go with Unusual ingredient u, and Back.
+static void drawWithSpiritPicker(int u) {
+  M5.Display.fillScreen(TFT_BLACK);
+  char t[48];
+  snprintf(t, sizeof t, "%s with: pick a spirit", UNUSUAL_LABEL[u]);
+  drawBar(t, TFT_PURPLE);
+  int x, y, w, h;
+  cellRect(WITH_GRID, 0, x, y, w, h);
+  int f = buttonFont(w, SPIRIT_LABEL, N_SPIRITS);
+  for (int i = 0; i < withSpiritCount; i++) {
+    cellRect(WITH_GRID, i, x, y, w, h);
+    drawButton(x, y, w, h, SPIRIT_LABEL[withSpirits[i]], TFT_DARKGREEN, TFT_WHITE, f);
+  }
+  cellRect(WITH_GRID, WITH_BACK, x, y, w, h);
+  drawButton(x, y, w, h, "Back", TFT_DARKGREY, TFT_WHITE, f);
+}
+
+// A tap on the Unusual grid: an ingredient index, or -1 More, -2 Back, -3 nothing.
+static int hitWith(int tx, int ty) {
+  int b = hitCell(WITH_GRID, tx, ty);
+  if (b == WITH_BACK) return -2;
+  if (b == WITH_MORE && withPages() > 1) return -1;
+  int i = withPage * withPerPage() + b;
+  if (b < 0 || b >= withPerPage() || i >= withCount) return -3;
+  return withList[i];
+}
+
+// ---- drink view --------------------------------------------------------------
+// The drink is drawn into a tall canvas in PSRAM. While it is written the view
+// follows the newest line; once it is finished it can be dragged to scroll.
+static const int CANVAS_H = 1400;
+static M5Canvas page(&M5.Display);
+static char cur[600];        // the line being written
+static int  curLen = 0;
+static int  lineY = 0;       // top of the current line in the canvas
+static int  lineNo = 0;      // 0 is the title
+static int  contentH = 0;    // bottom of everything drawn so far
+static int  viewY = 0;       // canvas row shown at the top of the view
+static bool section = false; // inside Ingredients or Method (after the title)
+// Everything written so far, so a finished drink can be redrawn with its title on top: the
+// cocktail model writes the title after the ingredients.
+static char full[2400];
+static int  fullLen = 0;
+
+static int viewH(bool buttons) { return screenH - BAR_H - (buttons ? BTN_STRIP : 0); }
+
+static bool follow = true;   // while writing, keep the newest line in view
+
+static void pushView(bool buttons) {
+  int vh = viewH(buttons);
+  int maxY = contentH - vh;
+  if (viewY > maxY) viewY = maxY;
+  if (viewY < 0) viewY = 0;
+  // Scroll bar on the right edge when the drink is taller than the view. The page
+  // never covers the bar's strip (text stops 6 px from the edge), and the strip is
+  // painted around the bar rather than cleared first, so the bar does not flicker
+  // as each token is drawn.
+  bool bar = contentH > vh;
+  M5.Display.startWrite();
+  M5.Display.setClipRect(0, BAR_H, bar ? screenW - 4 : screenW, vh);
+  page.pushSprite(0, BAR_H - viewY);
+  M5.Display.clearClipRect();
+  if (bar) {
+    int barH = vh * vh / contentH;
+    if (barH < 16) barH = 16;
+    int barY = BAR_H + (vh - barH) * viewY / (contentH - vh);
+    int x = screenW - 4;
+    M5.Display.fillRect(x, BAR_H, 4, barY - BAR_H, TFT_BLACK);
+    M5.Display.fillRect(x, barY + barH, 4, BAR_H + vh - (barY + barH), TFT_BLACK);
+    M5.Display.fillRect(x, barY, 4, barH, TFT_DARKGREY);   // square: every pixel repainted
+  }
+  M5.Display.endWrite();
+}
+
+// Swipe to scroll. Returns true if this update moved a finger on the drink.
+// M5Unified calls a move a "drag" only after the finger has held still for about
+// half a second; a normal swipe is a "flick", so both have to scroll.
+static bool dragScroll(const m5::touch_detail_t &t, bool buttons) {
+  if (!(t.isFlicking() || t.isDragging()) || t.base_y >= BAR_H + viewH(buttons)) return false;
+  int dy = t.deltaY();
+  if (dy) { viewY -= dy; pushView(buttons); }
+  return true;
+}
+
+static bool isTitle(const char *text) {
+  return !strncmp(text, "Title:", 6);
+}
+
+// Style for a line, chosen from what it starts with.
+static void lineStyle(const char *text, const lgfx::IFont *&font, uint16_t &colour) {
+  if (!strncmp(text, "Ingredients:", 12) || !strncmp(text, "Method:", 7)) {
+    font = &fonts::FreeSansBold9pt7b; colour = TFT_CYAN; return;
+  }
+  if (isTitle(text)) { font = &fonts::FreeSansBold12pt7b; colour = TFT_YELLOW; return; }
+  font = &fonts::Font2; colour = TFT_WHITE;
+}
+
+// Draw one drink line with word wrap at y. Returns the height it takes.
+static int drawLine(const char *text, int y) {
+  const lgfx::IFont *font;
+  uint16_t colour;
+  lineStyle(text, font, colour);
+  if (!strncmp(text, "Title:", 6)) { text += 6; while (*text == ' ') text++; }   // draw the name only
+  page.setFont(font);
+  page.setTextColor(colour, TFT_BLACK);
+  page.setTextDatum(top_left);
+  const int left = 6, width = screenW - 12;
+  const int lh = page.fontHeight() + 2;
+  // Continuation rows of a list item or step are indented under its text.
+  int indent = 0;
+  if (text[0] == '-' && text[1] == ' ') indent = page.textWidth("- ");
+  else if (isdigit((unsigned char)text[0])) {
+    const char *dot = strchr(text, '.');
+    if (dot && dot - text < 3) indent = page.textWidth("10. ");
+  }
+  int rowY = y, x = 0;
+  const char *p = text;
+  char word[128];
+  while (*p) {
+    int n = 0;
+    while (*p == ' ' && n < 127) word[n++] = *p++;
+    while (*p && *p != ' ' && n < 127) word[n++] = *p++;
+    word[n] = 0;
+    int w = page.textWidth(word);
+    if (x > 0 && x + w > width) {
+      rowY += lh;
+      x = indent;
+      char *q = word;
+      while (*q == ' ') q++;
+      memmove(word, q, strlen(q) + 1);
+      w = page.textWidth(word);
+    }
+    page.drawString(word, left + x, rowY);
+    x += w;
+  }
+  return rowY - y + lh;
+}
+
+static void titleToTop();
+
+static void redrawCurrentLine() {
+  page.fillRect(0, lineY, screenW, CANVAS_H - lineY, TFT_BLACK);
+  cur[curLen] = 0;
+  // The cocktail model writes its title after the ingredients. It is not drawn there: once
+  // the line is finished the page is redrawn with the title on top (titleToTop).
+  if (lineNo > 0 && !strncmp(cur, "Title:", 6)) { contentH = lineY; return; }
+  int h = drawLine(cur, lineY);
+  contentH = lineY + h;
+}
+
+static void newDrinkView() {
+  page.fillScreen(TFT_BLACK);
+  curLen = 0; lineY = 4; lineNo = 0; contentH = 0; viewY = 0; section = false; fullLen = 0;
+  follow = true;
+  M5.Display.fillRect(0, BAR_H, screenW, screenH - BAR_H, TFT_BLACK);
+}
+
+// Add a generated token to the drink view. The model's text is shown as written.
+static void emitText(const unsigned char *bytes, int len) {
+  for (int i = 0; i < len; i++) {
+    char c = (char)bytes[i];
+    if (fullLen < (int)sizeof full - 1) full[fullLen++] = c;
+    if (c == '\n' && lineNo > 0 && !strncmp(cur, "Title:", 6)) {
+      cur[curLen] = 0;
+      if (fullLen < (int)sizeof full - 1) full[fullLen] = 0;
+      titleToTop();          // redraws everything so far, title first, and carries on below
+      continue;
+    }
+    if (c == '\n') {
+      redrawCurrentLine();
+      lineY = contentH + (isTitle(cur) ? 6 : 0);
+      if (!strncmp(cur, "Ingredients:", 12) || !strncmp(cur, "Method:", 7)) section = true;
+      lineNo++;
+      curLen = 0;
+    } else if (c >= 32 && c < 127 && curLen < (int)sizeof cur - 1) {
+      if (curLen == 0 && c == ' ') continue;   // the space after "Title:"
+      cur[curLen++] = c;
+    }
+  }
+  redrawCurrentLine();
+  if (contentH > CANVAS_H - 60) contentH = CANVAS_H - 60;
+  if (follow) viewY = contentH - viewH(false);
+  pushView(false);
+}
+
+// Redraw the finished drink with its title line first: "Title: Gin Sour" moves above
+// "Ingredients:". Nothing changes for a recipe, whose title is already first.
+static void titleToTop() {
+  full[fullLen] = 0;
+  char *t = strstr(full, "\nTitle:");
+  if (!t) return;
+  char text[sizeof full];
+  char *end = strchr(t + 1, '\n');
+  int tl = end ? (int)(end - (t + 1)) : (int)strlen(t + 1);
+  int n = snprintf(text, sizeof text, "%.*s\n", tl, t + 1);
+  n += snprintf(text + n, sizeof text - n, "%.*s", (int)(t - full), full);
+  if (end) snprintf(text + n, sizeof text - n, "%s", end);
+  newDrinkView();
+  emitText((const unsigned char *)text, strlen(text));
+}
+
+static void drawDoneButtons() {
+  int y = screenH - BTN_STRIP + 4, h = BTN_STRIP - 8, w = (screenW - 18) / 2;
+  M5.Display.fillRect(0, screenH - BTN_STRIP, screenW, BTN_STRIP, TFT_BLACK);
+  drawButton(6, y, w, h, "Again", TFT_MAROON, TFT_WHITE);
+  drawButton(12 + w, y, w, h, "New", TFT_DARKGREEN, TFT_WHITE);
+}
+
+static int hitDoneButton(int tx, int ty) {
+  if (ty < screenH - BTN_STRIP) return -1;
+  return tx < screenW / 2 ? 0 : 1;
+}
+
+// ---- sampling --------------------------------------------------------------
+static int sample(const float *logits, int n) {
+  static int   idx[64];
+  static float val[64], pr[64];
+  int k = TOP_K > 64 ? 64 : TOP_K, cnt = 0;
+  for (int v = 0; v < n; v++) {
+    float x = logits[v];
+    if (cnt < k || x > val[k - 1]) {
+      int i = cnt < k ? cnt++ : k - 1;
+      while (i > 0 && val[i - 1] < x) { val[i] = val[i - 1]; idx[i] = idx[i - 1]; i--; }
+      val[i] = x; idx[i] = v;
+    }
+  }
+  float mx = val[0], sum = 0.f;
+  for (int i = 0; i < cnt; i++) { pr[i] = expf((val[i] - mx) / TEMPERATURE); sum += pr[i]; }
+  float r = (esp_random() / 4294967296.0f) * sum;
+  for (int i = 0; i < cnt; i++) { r -= pr[i]; if (r <= 0.f) return idx[i]; }
+  return idx[cnt - 1];
+}
+
+// ---- app state machine -----------------------------------------------------
+enum State { PICK_WITH_SPIRIT, PICK_SPIRIT, PICK_STYLE, PICK_WITH, WRITING, DONE };
+static State state = PICK_SPIRIT;
+static int pickSpirit = 0, pickStyle = 0;   // pickStyle >= N_STYLES: Unusual ingredient pickStyle - N_STYLES
+static int pos = 0, step = 0, maxSteps = 0;
+static int64_t t_start = 0;
+static char title[48];
+
+static void showSpiritPicker() { state = PICK_SPIRIT; drawSpiritPicker(); }
+static void showStylePicker() { state = PICK_STYLE; drawStylePicker(pickSpirit); }
+static void showWithPicker() { state = PICK_WITH; listWiths(); drawWithPicker(); }
+
+static void startDrink(int m, int d) {
+  pickSpirit = m; pickStyle = d;
+  bool with = d >= N_STYLES;
+  int u = d - N_STYLES;
+  if (with && m == N_SPIRITS - 1) snprintf(title, sizeof title, "With %s", UNUSUAL_LABEL[u]);
+  else if (with) snprintf(title, sizeof title, "%s with %s", SPIRIT_LABEL[m], UNUSUAL_LABEL[u]);
+  else if (m == N_SPIRITS - 1) snprintf(title, sizeof title, "%s, no spirit", STYLE_LABEL[d]);
+  else snprintf(title, sizeof title, "%s %s", SPIRIT_LABEL[m], STYLE_LABEL[d]);
+  drawBar("thinking...");
+  newDrinkView();
+  if (with) Serial.printf("\n>>> Spirit: %s, With: %s\n", SPIRIT_WORD[m], UNUSUAL_LABEL[u]);
+  else Serial.printf("\n>>> Spirit: %s, Style: %s\n", SPIRIT_WORD[m], STYLE_LABEL[d]);
+  pos = 0; step = 0;
+  int n = with ? WITH_PROMPT_LEN[m][u] : PROMPT_LEN[m][d];
+  const unsigned short *ids = with ? WITH_PROMPT_IDS[m][u] : PROMPT_IDS[m][d];
+  for (int i = 0; i < n; i++) llm_forward(&model, ids[i], pos++, &s);
+  emitText((const unsigned char *)"Ingredients:", 12);   // the prompt ends with it
+  maxSteps = model.c.seq_len - pos;
+  if (maxSteps > N_GENERATE) maxSteps = N_GENERATE;
+  t_start = esp_timer_get_time();
+  state = WRITING;
+}
+
+static void finishDrink(bool stopped) {
+  float secs = (esp_timer_get_time() - t_start) / 1e6f;
+  float toks = step / secs;
+  Serial.printf("\n--- %s: %d tokens in %.1f s, %.2f tok/s ---\n",
+                stopped ? "stopped" : "done", step, secs, toks);
+  char buf[24];
+  snprintf(buf, sizeof buf, "%.1f tok/s", toks);
+  drawBar("Made by AI: taste it first", TFT_DARKGREY, buf);
+  if (!strncmp(cur, "Title:", 6) || strstr(full, "\nTitle:")) titleToTop();
+  drawDoneButtons();
+  viewY = 0;            // back to the title
+  pushView(true);
+  state = DONE;
+}
+
+static void stepDrink() {
+  int tok = sample(s.logits, model.out_vocab);
+  if (tok == EOT_ID) { finishDrink(false); return; }
+  const unsigned char *b = tokBytes(tok);
+  int len = tokLen(tok);
+  if ((int)Serial.availableForWrite() >= len) Serial.write(b, len);
+  step++;
+  emitText(b, len);
+  llm_forward(&model, tok, pos++, &s);
+  if ((step & 7) == 0) {
+    char buf[24];
+    snprintf(buf, sizeof buf, "%.1f tok/s", step * 1e6f / (esp_timer_get_time() - t_start));
+    drawBar(title, TFT_NAVY, buf);
+  }
+  if (step >= maxSteps) finishDrink(true);
+}
+
+// ---- serial: "gin sour", "gin with chartreuse", "gin", "again", "new", "shot", "tap X Y" --
+// "shot" sends the screen as raw RGB565 rows (tools/screenshot.py makes a PNG).
+static void screenshot() {
+  static uint16_t row[320];
+  Serial.printf("SHOT %d %d\n", screenW, screenH);
+  for (int y = 0; y < screenH; y++) {
+    M5.Display.readRect(0, y, screenW, 1, row);
+    Serial.write((const uint8_t *)row, screenW * 2);
+  }
+  Serial.flush();
+}
+
+static bool readSerialLine(char *buf, int cap) {
+  static int len = 0;
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c == '\r' || c == '\n') {
+      if (len == 0) continue;
+      buf[len] = 0; len = 0;
+      return true;
+    }
+    if (len < cap - 1) buf[len++] = c;
+  }
+  return false;
+}
+
+static int findLabel(const char *const *labels, int n, const char *word) {
+  for (int i = 0; i < n; i++) if (!strcasecmp(labels[i], word)) return i;
+  return -1;
+}
+
+// "gin", "no spirit", "none" or "other" -> spirit index, or -1.
+static int findSpirit(const char *word) {
+  int m = findLabel(SPIRIT_WORD, N_SPIRITS, word);
+  if (m < 0) m = findLabel(SPIRIT_LABEL, N_SPIRITS, word);
+  if (m < 0 && (!strcasecmp(word, "none") || !strcasecmp(word, "no"))) m = N_SPIRITS - 1;
+  if (m < 0 && !strcasecmp(word, "whiskey")) m = findLabel(SPIRIT_WORD, N_SPIRITS, "whisky");
+  return m;
+}
+
+static bool fakeTap = false;
+static int fakeX = 0, fakeY = 0;
+
+static void serialCommand(char *line) {
+  if (!strncasecmp(line, "tap ", 4)) {   // "tap 160 120": a touch at that point
+    if (sscanf(line + 4, "%d %d", &fakeX, &fakeY) == 2) fakeTap = true;
+    return;
+  }
+  if (!strcasecmp(line, "again")) { if (state == DONE) startDrink(pickSpirit, pickStyle); return; }
+  if (!strcasecmp(line, "new")) { showSpiritPicker(); return; }
+  if (!strcasecmp(line, "shot")) { screenshot(); return; }
+  if (!strncasecmp(line, "no spirit", 9)) memmove(line + 2, line + 9, strlen(line + 9) + 1);  // "no sour"
+  char *w = strcasestr(line, " with ");
+  if (w) {   // "gin with chartreuse", "no with campari"
+    *w = 0;
+    int m = findSpirit(line), u = findLabel(UNUSUAL_LABEL, N_UNUSUAL, w + 6);
+    if (m < 0 || u < 0) { Serial.println("unknown spirit or Unusual ingredient"); return; }
+    if (!WITH_ENABLED[m][u]) { Serial.println("too few drinks with that spirit and ingredient"); return; }
+    if (state == WRITING) finishDrink(true);
+    startDrink(m, N_STYLES + u);
+    return;
+  }
+  char *sp = strrchr(line, ' ');
+  if (!sp) {
+    int m = findSpirit(line);   // a spirit alone: show its styles
+    if (m >= 0 && state != WRITING) { pickSpirit = m; showStylePicker(); return; }
+    Serial.println("type a spirit and a style, e.g. gin sour");
+    return;
+  }
+  *sp = 0;
+  int m = findSpirit(line), d = findLabel(STYLE_LABEL, N_STYLES, sp + 1);
+  if (m < 0 || d < 0) { Serial.println("unknown spirit or style"); return; }
+  if (!PICK_ENABLED[m][d]) { Serial.println("that pair is greyed out (too few drinks)"); return; }
+  if (state == WRITING) finishDrink(true);
+  startDrink(m, d);
+}
+
+// ---- setup / loop ------------------------------------------------------------
+void setup() {
+  auto cfg = M5.config();
+  M5.begin(cfg);
+  Serial.begin(115200);
+  M5.Display.setRotation(1);
+  screenW = M5.Display.width();
+  screenH = M5.Display.height();
+  M5.Display.fillScreen(TFT_BLACK);
+  drawBar("loading model...");
+  Serial.println("\n=== Cocktail Maker ===");
+
+  load_model();
+  page.setPsram(true);
+  page.setColorDepth(8);
+  if (!page.createSprite(screenW, CANVAS_H)) fatal("drink canvas");
+  Serial.println("ready: tap a spirit and a style, or type e.g. \"gin sour\" or \"gin with chartreuse\"");
+  showSpiritPicker();
+}
+
+void loop() {
+  M5.update();
+  auto t = M5.Touch.getDetail();
+  // A tap is a real touch, or "tap X Y" over serial (the same code path, for testing).
+  bool click = t.wasClicked() || fakeTap;
+  int tx = fakeTap ? fakeX : t.x, ty = fakeTap ? fakeY : t.y;
+  fakeTap = false;
+
+  static char line[64];
+  if (readSerialLine(line, sizeof line)) { serialCommand(line); if (!fakeTap) return; }
+
+  switch (state) {
+    case PICK_SPIRIT:
+      if (click) {
+        int b = hitCell(SPIRIT_GRID, tx, ty);
+        if (b == BTN_UNUSUAL) { withPage = 0; showWithPicker(); }
+        else if (b >= 0 && spiritHasAny(b)) { pickSpirit = b; showStylePicker(); }
+      }
+      break;
+    case PICK_STYLE:
+      if (click) {
+        int b = hitCell(STYLE_GRID, tx, ty);
+        if (b == BTN_STYLE_BACK) showSpiritPicker();
+        else if (b >= 0 && b < N_STYLES && PICK_ENABLED[pickSpirit][b]) startDrink(pickSpirit, b);
+      }
+      break;
+    case PICK_WITH:
+      if (click) {
+        int u = hitWith(tx, ty);
+        if (u == -2) showSpiritPicker();
+        else if (u == -1) { withPage = (withPage + 1) % withPages(); drawWithPicker(); }
+        else if (u >= 0) {
+          pickWith = u;
+          listWithSpirits(u);
+          if (withSpiritCount == 1) startDrink(withSpirits[0], N_STYLES + u);
+          else { state = PICK_WITH_SPIRIT; drawWithSpiritPicker(u); }
+        }
+      }
+      break;
+    case PICK_WITH_SPIRIT:
+      if (click) {
+        int b = hitCell(WITH_GRID, tx, ty);
+        if (b == WITH_BACK) showWithPicker();
+        else if (b >= 0 && b < withSpiritCount) startDrink(withSpirits[b], N_STYLES + pickWith);
+      }
+      break;
+    case WRITING:
+      // A drag scrolls back through what is written so far and stops the view
+      // following; a tap stops the drink early.
+      if (dragScroll(t, false)) follow = false;
+      if (click) finishDrink(true);
+      else stepDrink();
+      break;
+    case DONE: {
+      dragScroll(t, true);
+      if (click) {
+        int b = hitDoneButton(tx, ty);
+        if (b == 0) startDrink(pickSpirit, pickStyle);
+        else if (b == 1) showSpiritPicker();
+      }
+      break;
+    }
+  }
+  if (state != WRITING) delay(10);
+}
