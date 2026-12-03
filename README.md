@@ -187,12 +187,16 @@ Then type a pick over serial (`rum tiki`) and the drink comes back as it is writ
 
 ## Train it yourself
 
-1. Clone [slvDev/esp32-ai](https://github.com/slvDev/esp32-ai) at commit `52ebcbb`, set up
-   its environment, and apply `training/esp32-ai.patch` (training options: another data
-   folder, the penalties above and quantisation-aware training):
+1. Clone [justinmclean/esp32-ai](https://github.com/justinmclean/esp32-ai), a fork of
+   [slvDev/esp32-ai](https://github.com/slvDev/esp32-ai) with the training options this
+   needs (another data folder, the penalties above and quantisation-aware training), check
+   out commit `4074dae`, the one this model was trained with, and set up its environment.
+   The same changes are in `training/esp32-ai.patch`, for applying to slvDev's commit
+   `52ebcbb` yourself.
 
    ```bash
-   git apply /path/to/esp32-cocktail-maker/training/esp32-ai.patch
+   git clone https://github.com/justinmclean/esp32-ai.git ~/esp32-ai
+   git -C ~/esp32-ai checkout 4074dae
    ```
 
 2. Download `RecipeNLG_dataset.csv` (2.2 GB). The RecipeNLG project's own site is no longer

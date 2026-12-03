@@ -1,8 +1,8 @@
 #!/bin/bash
 # Train the cocktail model from scratch and export it for the device
 # (firmware/model/model.bin), then score it as the device runs it. About 14 minutes on an
-# Apple M3 MacBook (GPU). Needs esp32-ai with esp32-ai.patch applied and the data from
-# prepare_data.sh.
+# Apple M3 MacBook (GPU). Needs justinmclean/esp32-ai (or slvDev's
+# esp32-ai with esp32-ai.patch applied) and the data from prepare_data.sh.
 #
 # On top of next-token prediction (all in esp32-ai.patch):
 #   ESP32AI_UL_LINES   penalise continuing an ingredient name into an earlier line's
