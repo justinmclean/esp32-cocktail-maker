@@ -1,5 +1,5 @@
 // Recipe and Cocktail Maker in one: a start screen picks the app, and both models stay
-// loaded (they share a tokeniser and a shape), so switching is instant. Recipe Maker's
+// loaded (same shape, each with its own tokeniser), so switching is instant. Recipe Maker's
 // model is at 0x190000 in flash (flash it from esp32-recipe-maker), Cocktail Maker's at
 // 0xA00000 (pio run -e recipe-and-cocktail -t upload_model). The single-app builds are
 // main.cpp here and in esp32-recipe-maker.
