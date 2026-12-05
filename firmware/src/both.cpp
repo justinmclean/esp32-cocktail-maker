@@ -4,13 +4,15 @@
 // 0xA00000 (pio run -e recipe-and-cocktail -t upload_model). The single-app builds are
 // main.cpp here and in esp32-recipe-maker.
 //
-// The inference core (llm.h) comes from slvDev/esp32-ai (MIT). The UI is based on
+// The inference code (llm.h, llm_s3.h, llm_s3_dot.S) comes from justinmclean/esp32-ai, a
+// fork of slvDev/esp32-ai (MIT). The UI is based on
 // Story Maker in esp-workshop.
 //
 // Memory placement:
 //   flash   PLE table + token embedding, memory-mapped from the "model" partition
-//   PSRAM   staged int8 core + head, KV cache, logits, drink canvas
-//   SRAM    scratch + norm vectors
+//   PSRAM   repacked 4-bit weights (those that don't fit internal RAM), quantised
+//           attention cache, logits, drink canvas
+//   SRAM    scratch, norm vectors, and as many repacked weights as fit, half for each model
 
 #include <M5Unified.h>
 #include "esp_partition.h"
@@ -19,6 +21,7 @@
 #include "esp_random.h"
 
 #define LLM_INT8_ACT 1
+#include "llm_s3.h"     // the ESP32-S3 vector kernels; before llm.h
 #include "llm.h"
 #include "vocab.h"
 #include "picks.h"
@@ -37,18 +40,15 @@ static int genMax() { return app == RECIPE ? 240 : 220; }   // max tokens per re
 // Maker's model is at the start of the partition (0x190000).
 static const size_t MODEL_OFFSET = 0x870000;
 static const int   TOP_K       = 40;
+// Internal RAM left for the app after the fastest weights move there from PSRAM.
+static const size_t SRAM_RESERVE = 48 * 1024;
 
 // ---- model state -----------------------------------------------------------
 static Model models[2];
 #define model (models[app])   // the app's model; everything below uses "model"
 static Scratch s;
-static size_t psram_used = 0;
 
-static void *ps(size_t n) {
-  void *p = heap_caps_malloc(n, MALLOC_CAP_SPIRAM);
-  if (p) psram_used += n;
-  return p;
-}
+static void *ps(size_t n) { return heap_caps_malloc(n, MALLOC_CAP_SPIRAM); }
 static void fatal(const char *msg) {
   Serial.printf("FATAL: %s\n", msg);
   M5.Display.fillScreen(TFT_BLACK);
@@ -69,33 +69,6 @@ static void *sram_or_die(size_t n, const char *what) {
   void *p = heap_caps_malloc(n, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
   if (!p) fatal(what);
   return p;
-}
-
-// ---- dual-core int8 matvec ---------------------------------------------------
-static TaskHandle_t worker_h, main_h;
-static const QT *job_t;
-static const int8_t *job_xq;
-static float job_xs;
-static float *job_y;
-static int job_split;
-
-static void worker_main(void *) {
-  for (;;) {
-    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-    matvec_i8_range(job_t, job_xq, job_xs, job_y, 0, job_split);
-    xTaskNotifyGive(main_h);
-  }
-}
-
-static void matvec_par(const QT *t, const float *x, float *y) {
-  static int8_t xq[LLM_Q8_MAX_INPUT];
-  float xs;
-  if (t->w8 == NULL || t->rows < 128) { MATVEC(t, x, y); return; }
-  quantize_act(x, t->cols, xq, &xs);
-  job_t = t; job_xq = xq; job_xs = xs; job_y = y; job_split = t->rows / 2;
-  xTaskNotifyGive(worker_h);
-  matvec_i8_range(t, xq, xs, y, job_split, t->rows);
-  ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
 }
 
 static void copy_norms_to_sram() {
@@ -132,8 +105,10 @@ static void alloc_scratch() {
   s.trow   = (float *)sram_or_die(L * P * 4, "trow");
   s.scores = (float *)sram_or_die(S * 4, "scores");
   s.logits = (float *)ps_or_die((size_t)model.out_vocab * 4, "logits");
-  s.kcache = (float *)ps_or_die((size_t)L * S * D * 4, "kcache");
-  s.vcache = (float *)ps_or_die((size_t)L * S * D * 4, "vcache");
+  // The attention cache in 8-bit keys and 16-bit values (LLM_KV_QUANT), in place of floats.
+  llm_kv_quant_bind(&model, &s, ps_or_die(llm_kv_main_bytes(&model), "kv cache"),
+                    ps_or_die(llm_kv_key_bytes(&model), "kv keys"),
+                    sram_or_die(llm_kv_hot_bytes(&model), "kv temporaries"));
 }
 
 static void load_model() {
@@ -145,8 +120,7 @@ static void load_model() {
   if (part->size <= MODEL_OFFSET ||
       esp_partition_mmap(part, 0, part->size, ESP_PARTITION_MMAP_DATA, &base, &h) != ESP_OK)
     fatal("mmap failed");
-  main_h = xTaskGetCurrentTaskHandle();
-  bool worker = xTaskCreatePinnedToCore(worker_main, "mv", 4096, NULL, 2, &worker_h, 0) == pdPASS;
+  int n[2];
   for (int a = 0; a < 2; a++) {
     app = (App)a;
     size_t off = a == RECIPE ? 0 : MODEL_OFFSET;
@@ -159,19 +133,24 @@ static void load_model() {
     else {
       Cfg *r = &models[RECIPE].c, *c = &models[COCKTAIL].c;
       if (r->dim != c->dim || r->n_layers != c->n_layers || r->ple_dim != c->ple_dim ||
-          r->ffn != c->ffn || r->seq_len != c->seq_len || models[COCKTAIL].out_vocab > models[RECIPE].out_vocab)
+          r->ffn != c->ffn || r->seq_len != c->seq_len || r->n_heads != c->n_heads ||
+          r->n_kv_heads != c->n_kv_heads || models[COCKTAIL].out_vocab > models[RECIPE].out_vocab)
         fatal("the two models differ in shape");
     }
     copy_norms_to_sram();
-    if (llm_stage_core_int8_alloc(&model, ps) != llm_core_stage_count(&model))
-      fatal("staging core tensors failed");
-    void *b = ps_or_die(llm_stage_int8_bytes(&model.out_head), "staged head");
-    llm_stage_int8(&model.out_head, b);
-    if (worker) { model.layer_matvec = matvec_par; model.head_matvec = matvec_par; }
+    // The S3's vector instructions on both cores. Internal RAM down to SRAM_RESERVE takes
+    // weights, half of it for each model. If this fails, the portable code still runs.
+    size_t free_sram = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    size_t budget = free_sram > SRAM_RESERVE ? free_sram - SRAM_RESERVE : 0;
+    n[a] = llm_s3_init(&model, NULL, 1, a == RECIPE ? budget / 2 : budget);
   }
   app = COCKTAIL;
-  Serial.printf("both models loaded: D=%d L=%d vocab=%d, PSRAM used %.2f MB\n",
-                model.c.dim, model.c.n_layers, model.out_vocab, psram_used / 1048576.0);
+  Serial.printf("both models loaded: D=%d L=%d vocab=%d, PSRAM used %.2f MB, llm_s3_init %d and %d, "
+                "%u KB of weights in internal RAM, %u KB internal RAM free\n",
+                model.c.dim, model.c.n_layers, model.out_vocab,
+                (heap_caps_get_total_size(MALLOC_CAP_SPIRAM) - heap_caps_get_free_size(MALLOC_CAP_SPIRAM)) / 1048576.0,
+                n[RECIPE], n[COCKTAIL], (unsigned)(llm_s3_sram_used / 1024),
+                (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));
 }
 
 // Each app decodes with its own tokeniser's table.
@@ -612,22 +591,7 @@ static int hitDoneButton(int tx, int ty) {
 
 // ---- sampling --------------------------------------------------------------
 static int sample(const float *logits, int n) {
-  static int   idx[64];
-  static float val[64], pr[64];
-  int k = TOP_K > 64 ? 64 : TOP_K, cnt = 0;
-  for (int v = 0; v < n; v++) {
-    float x = logits[v];
-    if (cnt < k || x > val[k - 1]) {
-      int i = cnt < k ? cnt++ : k - 1;
-      while (i > 0 && val[i - 1] < x) { val[i] = val[i - 1]; idx[i] = idx[i - 1]; i--; }
-      val[i] = x; idx[i] = v;
-    }
-  }
-  float mx = val[0], sum = 0.f;
-  for (int i = 0; i < cnt; i++) { pr[i] = expf((val[i] - mx) / TEMPERATURE); sum += pr[i]; }
-  float r = (esp_random() / 4294967296.0f) * sum;
-  for (int i = 0; i < cnt; i++) { r -= pr[i]; if (r <= 0.f) return idx[i]; }
-  return idx[cnt - 1];
+  return llm_sample_top_k(logits, n, TOP_K, TEMPERATURE, esp_random() / 4294967296.0f);
 }
 
 // ---- app state machine -----------------------------------------------------
@@ -655,7 +619,9 @@ static void startRecipe(int m, int d) {
   newDrinkView();
   Serial.printf("\n>>> Main: %s, Dish: %s\n", MAIN_LABEL[m], DISH_LABEL[d]);
   pos = 0; step = 0;
-  for (int i = 0; i < R_PROMPT_LEN[m][d]; i++) llm_forward(&model, R_PROMPT_IDS[m][d][i], pos++, &s);
+  // Prompt tokens before the last skip the output head: nothing reads their scores.
+  int n = R_PROMPT_LEN[m][d];
+  for (int i = 0; i < n; i++) llm_forward_prompt(&model, R_PROMPT_IDS[m][d][i], pos++, &s, i == n - 1);
   maxSteps = model.c.seq_len - pos;
   if (maxSteps > genMax()) maxSteps = genMax();
   t_start = esp_timer_get_time();
@@ -678,7 +644,7 @@ static void startDrink(int m, int d) {
   pos = 0; step = 0;
   int n = with ? WITH_PROMPT_LEN[m][u] : PROMPT_LEN[m][d];
   const unsigned short *ids = with ? WITH_PROMPT_IDS[m][u] : PROMPT_IDS[m][d];
-  for (int i = 0; i < n; i++) llm_forward(&model, ids[i], pos++, &s);
+  for (int i = 0; i < n; i++) llm_forward_prompt(&model, ids[i], pos++, &s, i == n - 1);
   emitText((const unsigned char *)"Ingredients:", 12);   // the prompt ends with it
   maxSteps = model.c.seq_len - pos;
   if (maxSteps > genMax()) maxSteps = genMax();

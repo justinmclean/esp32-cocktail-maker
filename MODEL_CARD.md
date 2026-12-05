@@ -39,14 +39,15 @@ fizzy, creamy, tiki) and 22 Unusual ingredients (absinthe, Campari, elderflower,
 sherry, maraschino, cherry liqueur, Benedictine, Aperol, cassis, Lillet, orgeat, Galliano,
 port, amaro, Cynar, Pimm's, sloe gin, Fernet, Drambuie, falernum, allspice dram); 38 spirit
 and style pairs and 65 spirit and ingredient pairs have enough training drinks to use. It
-runs on the ESP32-S3 with 4-bit weights at about 7.8 tokens a second.
+runs on the ESP32-S3 with 4-bit weights at about 11 tokens a second.
 
 - **Developed by:** Justin McLean
 - **Model type:** decoder-only transformer with per-layer embeddings, byte-level BPE
   tokenizer with 2,048 tokens learnt from the training drinks
 - **Language:** English (Australian)
 - **License:** CC BY-NC 4.0
-- **Inference code:** [slvDev/esp32-ai](https://github.com/slvDev/esp32-ai) (MIT)
+- **Inference code:** [justinmclean/esp32-ai](https://github.com/justinmclean/esp32-ai), a fork of
+  [slvDev/esp32-ai](https://github.com/slvDev/esp32-ai) (MIT)
 
 ### Model Sources
 
@@ -142,7 +143,7 @@ The last 600 steps are quantisation-aware: forward and backward use the weights 
 
 - 2.9 million parameters (1.1 million in the core); 1.5 MB on the device at 4 bits
 - About 14 minutes of training on an Apple M3 MacBook
-- On the device: about 7.8 tokens a second; a drink in 7 to 15 seconds
+- On the device: about 11 tokens a second; a drink in 5 to 10 seconds
 
 ## Evaluation
 

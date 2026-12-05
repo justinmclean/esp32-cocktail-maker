@@ -24,14 +24,17 @@ The same files, with a model card and the full-precision weights for fine-tuning
 `training/weights.py` turns those weights into a checkpoint training can start from.
 
 `model.bin` is the device format: 4-bit weights in the layout from
-[slvDev/esp32-ai](https://github.com/slvDev/esp32-ai), whose inference code
-(`firmware/src/llm.h`) runs it.
+[slvDev/esp32-ai](https://github.com/slvDev/esp32-ai). The inference code in
+`firmware/src` (`llm.h`, `llm_s3.h` and `llm_s3_dot.S`) is from
+[justinmclean/esp32-ai](https://github.com/justinmclean/esp32-ai) at commit `074f6bd`,
+which adds the ESP32-S3's vector instructions, a quantised attention cache and the second
+core: 7.8 tokens a second became 11.1, and 26.9 in the build without a screen.
 
 ## How it works
 
 - **A drink is text:** the device feeds the model `Spirit: gin`, `Style: sour` and
   `Ingredients:`, and the model writes the list, then a name for the drink, then the
-  method, one token at a time at about 7.8 tokens a second. The name comes after the
+  method, one token at a time at about 11 tokens a second. The name comes after the
   ingredients, so it can follow what is in the glass; the screen moves it to the top.
 - **Picks:** 10 spirits (gin, vodka, rum, tequila, bourbon, rye, Scotch, other whisky,
   brandy, or no spirit for drinks built on liqueurs, wine or vermouth) and 6 styles (sour,
@@ -45,7 +48,7 @@ The same files, with a model card and the full-precision weights for fine-tuning
   tokens, byte-level BPE, learnt from the drinks: Chartreuse and Angostura are one token
   each). It has 2.9 million parameters: 1.6 million are per-layer embeddings and 0.2
   million the token embedding, read straight from flash, and the 1.1 million in the
-  transformer core (6 layers, width 96) do the work, staged as 8-bit values in PSRAM.
+  transformer core (6 layers, width 96) do the work, with 190 KB of them in internal RAM.
 - **Trained on RecipeNLG's drinks** (RecipeNLG is 2.2 million recipes from US websites),
   converted to Australian style:
   - Measures are the ones Australian bars use: 5, 10, 15, 20, 30, 45, 60 and 90 ml, then
@@ -234,8 +237,10 @@ The conversion is `training/convert_drinks.py`, with a test case for every fix i
 
 ## Licences and credits
 
-- **Code:** MIT (`LICENSE`). `firmware/src/llm.h` is from
-  [slvDev/esp32-ai](https://github.com/slvDev/esp32-ai), MIT (`LICENSE-esp32-ai`).
+- **Code:** MIT (`LICENSE`). `firmware/src/llm.h`, `llm_s3.h` and `llm_s3_dot.S` are from
+  [justinmclean/esp32-ai](https://github.com/justinmclean/esp32-ai), a fork of
+  [slvDev/esp32-ai](https://github.com/slvDev/esp32-ai), MIT (`LICENSE-esp32-ai`), with
+  vector kernels from [msb-msb/esp32-ai](https://github.com/msb-msb/esp32-ai) (MIT).
   `training/australian.py` is from
   [Recipe Maker](https://github.com/justinmclean/esp32-recipe-maker).
 - **Model:** CC BY-NC 4.0 (`MODEL_LICENSE`). It is trained on RecipeNLG
