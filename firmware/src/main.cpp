@@ -568,6 +568,18 @@ static void showSpiritPicker() { state = PICK_SPIRIT; drawSpiritPicker(); }
 static void showStylePicker() { state = PICK_STYLE; drawStylePicker(pickSpirit); }
 static void showWithPicker() { state = PICK_WITH; listWiths(); drawWithPicker(); }
 
+// Prompt tokens before the last need every layer (their keys and values are cached) but not
+// the output head: nothing reads their scores. Swapping in a no-op head skips that work and
+// changes no output. From msb-msb/esp32-ai (PREFILL_SKIP).
+static void headSkip(const QT *, const float *, float *) {}
+static void forwardPrompt(int tok, int p, bool last) {
+  if (last) { llm_forward(&model, tok, p, &s); return; }
+  void (*head)(const QT *, const float *, float *) = model.head_matvec;
+  model.head_matvec = headSkip;
+  llm_forward(&model, tok, p, &s);
+  model.head_matvec = head;
+}
+
 static void startDrink(int m, int d) {
   pickSpirit = m; pickStyle = d;
   bool with = d >= N_STYLES;
@@ -583,7 +595,7 @@ static void startDrink(int m, int d) {
   pos = 0; step = 0;
   int n = with ? WITH_PROMPT_LEN[m][u] : PROMPT_LEN[m][d];
   const unsigned short *ids = with ? WITH_PROMPT_IDS[m][u] : PROMPT_IDS[m][d];
-  for (int i = 0; i < n; i++) llm_forward(&model, ids[i], pos++, &s);
+  for (int i = 0; i < n; i++) forwardPrompt(ids[i], pos++, i == n - 1);
   emitText((const unsigned char *)"Ingredients:", 12);   // the prompt ends with it
   maxSteps = model.c.seq_len - pos;
   if (maxSteps > N_GENERATE) maxSteps = N_GENERATE;
