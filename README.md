@@ -28,13 +28,15 @@ The same files, with a model card and the full-precision weights for fine-tuning
 `firmware/src` (`llm.h`, `llm_s3.h` and `llm_s3_dot.S`) is from
 [justinmclean/esp32-ai](https://github.com/justinmclean/esp32-ai) at commit `074f6bd`,
 which adds the ESP32-S3's vector instructions, a quantised attention cache and the second
-core: 7.8 tokens a second became 11.1, and 26.9 in the build without a screen.
+core: 7.8 tokens a second became 11.1, and 26.9 in the build without a screen. Sending
+only the rows of the screen that changed, instead of the whole view, took the screen
+build to about 24.
 
 ## How it works
 
 - **A drink is text:** the device feeds the model `Spirit: gin`, `Style: sour` and
   `Ingredients:`, and the model writes the list, then a name for the drink, then the
-  method, one token at a time at about 11 tokens a second. The name comes after the
+  method, one token at a time at about 24 tokens a second. The name comes after the
   ingredients, so it can follow what is in the glass; the screen moves it to the top.
 - **Picks:** 10 spirits (gin, vodka, rum, tequila, bourbon, rye, Scotch, other whisky,
   brandy, or no spirit for drinks built on liqueurs, wine or vermouth) and 6 styles (sour,
