@@ -105,7 +105,7 @@ pio run -e m5stack-cores3 -t upload
 
 ## Files
 
-- `model.bin`: the device model, 4-bit weights (1.5 MB). Flashed at 0xA00000.
+- `model.bin`: the device model, 4-bit weights (1.5 MB). Flashed at 0x710000.
 - `tokenizer.json`: the byte-level BPE tokeniser (2,048 tokens).
 - `cocktail-maker.safetensors`: full-precision weights (11 MB), for fine-tuning. The
   repository's `training/weights.py` turns them into a checkpoint training can start from.

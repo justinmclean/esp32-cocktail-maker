@@ -5,7 +5,7 @@ Import("env")
 import os
 
 # Where the model goes in flash: the build target's custom_model_offset (see platformio.ini).
-MODEL_OFFSET = env.GetProjectOption("custom_model_offset", "0x790000")
+MODEL_OFFSET = env.GetProjectOption("custom_model_offset", "0x710000")
 model_path = os.path.join(env.subst("$PROJECT_DIR"), "model", "model.bin")
 
 def upload_model(source, target, env):

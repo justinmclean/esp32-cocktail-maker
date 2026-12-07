@@ -1,7 +1,7 @@
 // Recipe and Cocktail Maker in one: a start screen picks the app, and both models stay
 // loaded (same shape, each with its own tokeniser), so switching is instant. Recipe Maker's
 // model is at 0x190000 in flash (flash it from esp32-recipe-maker), Cocktail Maker's at
-// 0xA00000 (pio run -e recipe-and-cocktail -t upload_model). The single-app builds are
+// 0x710000 (pio run -e recipe-and-cocktail -t upload_model). The single-app builds are
 // main.cpp here and in esp32-recipe-maker.
 //
 // The inference code (llm.h, llm_s3.h, llm_s3_dot.S) comes from justinmclean/esp32-ai, a
@@ -16,6 +16,7 @@
 
 #include <M5Unified.h>
 #include "esp_partition.h"
+#include "model_dir.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include "esp_random.h"
@@ -36,9 +37,9 @@ static int genMax() { return app == RECIPE ? 240 : 220; }   // max tokens per re
 // 0.5 in 92%, with fewer method strays (8% against 12%); see training/score_drinks.py.
 // Recipe Maker keeps its 0.7.
 #define TEMPERATURE (app == RECIPE ? 0.7f : 0.5f)
-// Where the cocktail model starts inside the "model" partition: 0xA00000 in flash. Recipe
+// Where the cocktail model starts inside the "model" partition: 0x710000 in flash. Recipe
 // Maker's model is at the start of the partition (0x190000).
-static const size_t MODEL_OFFSET = 0x870000;
+static const size_t MODEL_OFFSET = 0x580000;
 static const int   TOP_K       = 40;
 // Internal RAM left for the app after the fastest weights move there from PSRAM.
 static const size_t SRAM_RESERVE = 48 * 1024;
@@ -123,10 +124,11 @@ static void load_model() {
   int n[2];
   for (int a = 0; a < 2; a++) {
     app = (App)a;
-    size_t off = a == RECIPE ? 0 : MODEL_OFFSET;
+    size_t off = a == RECIPE ? model_dir_find(part, "recipe", 0)   // the lookup table, else fixed
+                             : model_dir_find(part, "cocktail", MODEL_OFFSET);
     if (llm_load((const uint8_t *)base + off, &model) || (a == RECIPE ? R_VOCAB_N : VOCAB_N) != model.out_vocab)
       fatal(a == RECIPE ? "no recipe model at 0x190000: flash it from esp32-recipe-maker"
-                        : "no cocktail model at 0xA00000: pio run -t upload_model");
+                        : "no cocktail model at 0x710000: pio run -t upload_model");
     // One scratch area and KV cache serve both: the cores must have the same shape. The
     // vocabularies differ; the logits are sized for the larger (Recipe Maker's, loaded first).
     if (a == RECIPE) alloc_scratch();

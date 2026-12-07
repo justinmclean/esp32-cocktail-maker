@@ -14,6 +14,7 @@
 
 #include <M5Unified.h>
 #include "esp_partition.h"
+#include "model_dir.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include "esp_random.h"
@@ -29,8 +30,8 @@ static const int   N_GENERATE  = 220;   // max tokens per drink
 // 0.5: with the device's 4-bit weights, 0.7 put the Unusual ingredient in 85% of drinks and
 // 0.5 in 92%, with fewer method strays (8% against 12%); see training/score_drinks.py.
 static const float TEMPERATURE = 0.5f;
-// Where the model starts inside the "model" partition: 0xA00000 in flash.
-static const size_t MODEL_OFFSET = 0x870000;
+// Where the model starts inside the "model" partition: 0x710000 in flash.
+static const size_t MODEL_OFFSET = 0x580000;
 static const int   TOP_K       = 40;
 // Internal RAM left for the app after the fastest weights move there from PSRAM.
 static const size_t SRAM_RESERVE = 48 * 1024;
@@ -108,8 +109,9 @@ static void load_model() {
   if (!part) fatal("model partition not found (pio run -t upload_model)");
   const void *base;
   esp_partition_mmap_handle_t h;
-  if (part->size <= MODEL_OFFSET ||
-      esp_partition_mmap(part, MODEL_OFFSET, part->size - MODEL_OFFSET, ESP_PARTITION_MMAP_DATA, &base, &h) != ESP_OK)
+  size_t off = model_dir_find(part, "cocktail", MODEL_OFFSET);   // the lookup table, else MODEL_OFFSET
+  if (part->size <= off ||
+      esp_partition_mmap(part, off, part->size - off, ESP_PARTITION_MMAP_DATA, &base, &h) != ESP_OK)
     fatal("mmap failed");
   if (llm_load((const uint8_t *)base, &model))
     fatal("bad model magic (pio run -t upload_model)");

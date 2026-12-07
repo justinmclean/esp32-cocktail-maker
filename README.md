@@ -152,7 +152,7 @@ pio run -e m5stack-cores3 -t upload_model
 pio run -e m5stack-cores3 -t upload
 ```
 
-The model goes into flash at 0xA00000, in the `model` partition in `partitions.csv`.
+The model goes into flash at 0x710000, in the `model` partition in `partitions.csv`.
 Over serial (115200) you can also type a pick (`gin sour`,
 `rye with Benedictine`, `no fizzy`), `again` or `new`; `tools/screenshot.py` saves the
 screen.
