@@ -16,7 +16,7 @@
 
 #include <M5Unified.h>
 #include "esp_partition.h"
-#include "model_dir.h"
+#include "model_card.h"   // and model_dir.h
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include "esp_random.h"
@@ -112,23 +112,20 @@ static void alloc_scratch() {
                     sram_or_die(llm_kv_hot_bytes(&model), "kv temporaries"));
 }
 
+static int wantVocab;
+static bool isWanted(const uint8_t *b) { return !llm_load(b, &model) && model.out_vocab == wantVocab; }
+
 static void load_model() {
-  const esp_partition_t *part = esp_partition_find_first(
-      ESP_PARTITION_TYPE_DATA, (esp_partition_subtype_t)0x40, "model");
-  if (!part) fatal("model partition not found");
-  const void *base;
-  esp_partition_mmap_handle_t h;
-  if (part->size <= MODEL_OFFSET ||
-      esp_partition_mmap(part, 0, part->size, ESP_PARTITION_MMAP_DATA, &base, &h) != ESP_OK)
-    fatal("mmap failed");
   int n[2];
   for (int a = 0; a < 2; a++) {
     app = (App)a;
-    size_t off = a == RECIPE ? model_dir_find(part, "recipe", 0)   // the lookup table, else fixed
-                             : model_dir_find(part, "cocktail", MODEL_OFFSET);
-    if (llm_load((const uint8_t *)base + off, &model) || (a == RECIPE ? R_VOCAB_N : VOCAB_N) != model.out_vocab)
-      fatal(a == RECIPE ? "no recipe model at 0x190000: flash it from esp32-recipe-maker"
-                        : "no cocktail model at 0x710000: pio run -t upload_model");
+    // Each from flash if it is there, else from the card (model_card.h). Both from the card
+    // would need about 9 MB of PSRAM, more than there is: keep at least one in flash.
+    const char *name = a == RECIPE ? "recipe" : "cocktail";
+    wantVocab = a == RECIPE ? R_VOCAB_N : VOCAB_N;
+    if (!model_flash(name, a == RECIPE ? 0 : MODEL_OFFSET, isWanted) && !model_card(name, isWanted))
+      fatal(a == RECIPE ? "no recipe model in flash or on the card (/models/recipe/model.bin)"
+                        : "no cocktail model in flash or on the card (/models/cocktail/model.bin)");
     // One scratch area and KV cache serve both: the cores must have the same shape. The
     // vocabularies differ; the logits are sized for the larger (Recipe Maker's, loaded first).
     if (a == RECIPE) alloc_scratch();

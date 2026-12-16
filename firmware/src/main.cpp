@@ -14,7 +14,7 @@
 
 #include <M5Unified.h>
 #include "esp_partition.h"
-#include "model_dir.h"
+#include "model_card.h"   // and model_dir.h
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include "esp_random.h"
@@ -103,19 +103,12 @@ static void alloc_scratch() {
                     sram_or_die(llm_kv_hot_bytes(&model), "kv temporaries"));
 }
 
+static bool isCocktail(const uint8_t *b) { return !llm_load(b, &model) && model.out_vocab == VOCAB_N; }
+
 static void load_model() {
-  const esp_partition_t *part = esp_partition_find_first(
-      ESP_PARTITION_TYPE_DATA, (esp_partition_subtype_t)0x40, "model");
-  if (!part) fatal("model partition not found (pio run -t upload_model)");
-  const void *base;
-  esp_partition_mmap_handle_t h;
-  size_t off = model_dir_find(part, "cocktail", MODEL_OFFSET);   // the lookup table, else MODEL_OFFSET
-  if (part->size <= off ||
-      esp_partition_mmap(part, off, part->size - off, ESP_PARTITION_MMAP_DATA, &base, &h) != ESP_OK)
-    fatal("mmap failed");
-  if (llm_load((const uint8_t *)base, &model))
-    fatal("bad model magic (pio run -t upload_model)");
-  if (VOCAB_N != model.out_vocab) fatal("not the cocktail model: pio run -t upload_model");
+  // From flash if it is there, else from the card (model_card.h).
+  if (!model_flash("cocktail", MODEL_OFFSET, isCocktail) && !model_card("cocktail", isCocktail))
+    fatal("no cocktail model in flash (pio run -t upload_model) or on the card (/models/cocktail/model.bin)");
 
   alloc_scratch();
   copy_norms_to_sram();
